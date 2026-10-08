@@ -2,6 +2,7 @@
 # Python
 .venv/
 .venv-1/
+.venv*/
 __pycache__/
 *.pyc
 .env
@@ -24,3 +25,9 @@ Output/
 
 # VS Code
 .vscode/
+
+# Real-ESRGAN binary and models (download separately)
+backend/tools/
+
+# Local test output
+enhanced-*.png
