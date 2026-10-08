@@ -308,7 +308,7 @@ function App() {
                   <div className="enhancement-heading">
                     <div>
                       <h3>Sharpen Text &amp; Logos</h3>
-                      <p>Automatically redraws fine lettering cleanly</p>
+                      <p>Finds text automatically and redraws it cleanly</p>
                     </div>
 
                     <label className="switch">
