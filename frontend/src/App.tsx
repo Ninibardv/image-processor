@@ -1,36 +1,101 @@
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import "./App.css";
+
+type EnhancementLevel = "natural" | "balanced" | "strong" | "ai";
+
+const DEFAULT_WIDTH = 800;
+const DEFAULT_HEIGHT = 1000;
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const levels: {
+  value: EnhancementLevel;
+  title: string;
+  description: string;
+}[] = [
+  { value: "natural", title: "Natural", description: "Light correction" },
+  { value: "balanced", title: "Balanced", description: "Recommended" },
+  { value: "strong", title: "Strong", description: "Extra sharpness" },
+  { value: "ai", title: "AI Enhance", description: "AI 4× upscaling" },
+];
 
 function App() {
   const [file, setFile] = useState<File | null>(null);
   const [filename, setFilename] = useState("");
   const [preview, setPreview] = useState("");
+
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  const [height, setHeight] = useState(DEFAULT_HEIGHT);
+
+  const [enhance, setEnhance] = useState(true);
+  const [level, setLevel] = useState<EnhancementLevel>("balanced");
+
+  const [sharpenText, setSharpenText] = useState(true);
+  const previewUrl = useRef("");
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (!file) {
-      setPreview("");
+  const cleanName = filename.trim().replace(/\.webp$/i, "");
+  const validName = /^[A-Za-z0-9_-]{1,80}$/.test(cleanName);
+
+  const validDimensions =
+    Number.isInteger(width) &&
+    Number.isInteger(height) &&
+    width >= 200 &&
+    width <= 3000 &&
+    height >= 200 &&
+    height <= 3000;
+
+  function showFile(next: File | null) {
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+
+    previewUrl.current = next ? URL.createObjectURL(next) : "";
+    setFile(next);
+    setPreview(previewUrl.current);
+  }
+
+  function selectFile(selected: File | null) {
+    setError("");
+
+    if (!selected) {
+      showFile(null);
       return;
     }
 
-    const url = URL.createObjectURL(file);
-    setPreview(url);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type)) {
+      setError("Please choose a JPG, PNG or WebP file.");
+      showFile(null);
+      return;
+    }
 
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+    if (selected.size > MAX_FILE_SIZE) {
+      setError("Maximum file size is 10 MB.");
+      showFile(null);
+      return;
+    }
 
-  async function processImage() {
-    if (!file || !filename.trim() || loading) return;
+    showFile(selected);
+  }
+
+  async function generateImage() {
+    if (!file || !validName || !validDimensions || loading) return;
 
     setLoading(true);
     setError("");
 
     try {
       const formData = new FormData();
+
       formData.append("file", file);
-      formData.append("filename", filename.trim());
+      formData.append("filename", cleanName);
+      formData.append("width", String(width));
+      formData.append("height", String(height));
+      formData.append("enhance", String(enhance));
+      formData.append("enhancement_level", level);
+
+      if (enhance && level === "ai" && sharpenText) {
+        formData.append("sharpen_text", "true");
+      }
 
       const response = await fetch("http://localhost:8000/process", {
         method: "POST",
@@ -38,23 +103,31 @@ function App() {
       });
 
       if (!response.ok) {
-        const details = await response.json().catch(() => null);
-        throw new Error(details?.detail || "Image processing failed");
+        const data = await response.json().catch(() => null);
+
+        throw new Error(
+          typeof data?.detail === "string"
+            ? data.detail
+            : "Image processing failed."
+        );
       }
 
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
 
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${filename.trim().replace(/\.webp$/i, "")}.webp`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${cleanName}.webp`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
 
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unexpected error");
+      setError(
+        err instanceof Error ? err.message : "Unexpected error."
+      );
     } finally {
       setLoading(false);
     }
@@ -63,12 +136,15 @@ function App() {
   return (
     <main className="page">
       <section className="studio">
-        <div className="heading">
+        <header className="heading">
           <span className="eyebrow">THE DESIGN MALL / TOOLS</span>
-          <h1>Image Studio<span className="heading-dot">.</span></h1>
-          <p>Prepare product images for your online catalog.</p>
-        </div>
+          <h1>
+            Image Studio<span className="heading-dot">.</span>
+          </h1>
+          <p>Prepare and enhance product images for your catalog.</p>
+        </header>
 
+        {/* Image Upload */}
         <label className="upload">
           {preview ? (
             <img src={preview} alt="Selected product" />
@@ -85,50 +161,197 @@ function App() {
             accept="image/jpeg,image/png,image/webp"
             hidden
             onChange={(event) => {
-              const selected = event.target.files?.[0] ?? null;
-              setFile(selected);
-              setError("");
+              selectFile(event.target.files?.[0] ?? null);
+              event.target.value = "";
             }}
           />
         </label>
 
+        {file && <p className="selected-file">{file.name}</p>}
+
+        {/* Filename */}
         <div className="field">
           <label htmlFor="filename">Output filename</label>
           <input
             id="filename"
+            type="text"
             placeholder="e.g. CHAIR-102"
             value={filename}
-            maxLength={80}
+            maxLength={85}
             onChange={(event) => setFilename(event.target.value)}
           />
-          <small>
-            Final file: {filename.trim() || "product"}.webp
-          </small>
+          <small>Final file: {cleanName || "product"}.webp</small>
+
+          {filename.trim() && !validName && (
+            <small className="validation">
+              Use English letters, numbers, - or _
+            </small>
+          )}
         </div>
 
+        {/* Custom Dimensions */}
+        <section className="dimensions">
+          <div className="section-header">
+            <div>
+              <h3>Output Dimensions</h3>
+              <p>Choose your preferred image size</p>
+            </div>
+
+            <button
+              type="button"
+              className="reset-button"
+              onClick={() => {
+                setWidth(DEFAULT_WIDTH);
+                setHeight(DEFAULT_HEIGHT);
+              }}
+            >
+              ↻ Reset
+            </button>
+          </div>
+
+          <div className="dimension-fields">
+            <div className="field">
+              <label htmlFor="width">Width (px)</label>
+              <input
+                id="width"
+                type="number"
+                min="200"
+                max="3000"
+                step="1"
+                value={width}
+                onChange={(event) =>
+                  setWidth(Number(event.target.value))
+                }
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="height">Height (px)</label>
+              <input
+                id="height"
+                type="number"
+                min="200"
+                max="3000"
+                step="1"
+                value={height}
+                onChange={(event) =>
+                  setHeight(Number(event.target.value))
+                }
+              />
+            </div>
+          </div>
+
+          <p className="dimension-hint">
+            Default: 800 × 1000 px · Allowed: 200–3000 px
+          </p>
+
+          {!validDimensions && (
+            <p className="validation">
+              Enter whole numbers between 200 and 3000.
+            </p>
+          )}
+        </section>
+
+        {/* Image Enhancement */}
+        <section className="enhancement">
+          <div className="enhancement-heading">
+            <div>
+              <h3>Image Enhancement</h3>
+              <p>Improve image quality and clarity</p>
+            </div>
+
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={enhance}
+                onChange={(event) =>
+                  setEnhance(event.target.checked)
+                }
+                aria-label="Enable image enhancement"
+              />
+              <span className="switch-slider" />
+            </label>
+          </div>
+
+          {enhance && (
+            <>
+              <div className="enhancement-options">
+                {levels.map((option) => (
+                  <button
+                    type="button"
+                    key={option.value}
+                    className={`level-option ${
+                      level === option.value ? "active" : ""
+                    }`}
+                    onClick={() => setLevel(option.value)}
+                    aria-pressed={level === option.value}
+                  >
+                    <strong>{option.title}</strong>
+                    <small>{option.description}</small>
+                  </button>
+                ))}
+              </div>
+
+              {level === "ai" && (
+                <div className="ai-notice">
+                  <span>✦</span>
+                  <p>
+                    AI Enhance uses a neural network to upscale
+                    your image 4× before exporting. This may
+                    take longer to process.
+                  </p>
+                </div>
+              )}
+
+              {level === "ai" && (
+                <div className="sharpen-text">
+                  <div className="enhancement-heading">
+                    <div>
+                      <h3>Sharpen Text &amp; Logos</h3>
+                      <p>Automatically redraws fine lettering cleanly</p>
+                    </div>
+
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={sharpenText}
+                        onChange={(event) =>
+                          setSharpenText(event.target.checked)
+                        }
+                        aria-label="Sharpen text and logos"
+                      />
+                      <span className="switch-slider" />
+                    </label>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* Output Summary */}
         <div className="settings">
-          <span>1200 × 1200 px</span>
+          <span>
+            {validDimensions
+              ? `${width} × ${height} px`
+              : "Invalid dimensions"}
+          </span>
           <span>White background</span>
-          <span>WebP format</span>
+          <span>WebP</span>
         </div>
 
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
 
         <button
+          type="button"
           className="generate"
-          onClick={processImage}
-          disabled={
-            !file ||
-            !/^[A-Za-z0-9_-]{1,80}(?:\.webp)?$/.test(filename.trim()) ||
-            loading
-          }
+          disabled={!file || !validName || !validDimensions || loading}
+          onClick={generateImage}
         >
-          {loading ? "Processing..." : "Generate & Download ↓"}
+          {loading ? "Processing image..." : "Generate & Download ↓"}
         </button>
 
-        <p className="footer-note">
-          Product images, simplified.
-        </p>
+        <p className="footer-note">Product images, simplified.</p>
       </section>
     </main>
   );
