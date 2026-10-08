@@ -1,0 +1,26 @@
+
+# Python
+.venv/
+.venv-1/
+__pycache__/
+*.pyc
+.env
+.env.*
+
+# Node / React
+node_modules/
+dist/
+frontend/node_modules/
+frontend/dist/
+
+# Local product images
+input/
+output/
+Input/
+Output/
+
+# macOS
+.DS_Store
+
+# VS Code
+.vscode/
