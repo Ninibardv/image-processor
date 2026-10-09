@@ -104,6 +104,26 @@ def test_skips_download_when_installed(monkeypatch, capsys):
     assert "already installed" in capsys.readouterr().out
 
 
+def test_unsupported_system_warns_and_installs_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    target = tmp_path / "realesrgan"
+
+    monkeypatch.setattr(setup_tools, "REALESRGAN_DIR", target)
+    monkeypatch.setattr(setup_tools, "is_installed", lambda: False)
+    monkeypatch.setattr(setup_tools, "DOWNLOADS", {})
+    monkeypatch.setattr(
+        setup_tools,
+        "download",
+        lambda url, path: pytest.fail("downloaded for an unsupported system"),
+    )
+
+    setup_tools.install_realesrgan()
+
+    assert not target.exists()
+    assert "has no download for" in capsys.readouterr().out
+
+
 def test_extract_keeps_windows_dlls(tmp_path):
     archive = tmp_path / "windows.zip"
     make_zip(
