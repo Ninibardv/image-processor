@@ -4,138 +4,123 @@ Prepares product photos for the web: centres the image on a white canvas at
 the chosen size, optionally enhances it (standard levels or AI upscaling) and
 exports it as WebP.
 
-- `frontend/` – React + Vite interface, http://localhost:5173
-- `backend/` – FastAPI image processing API, http://localhost:8000
+## Supported computers
 
-Works on macOS and Windows.
+- macOS 13 Ventura or newer, Intel or Apple Silicon
+- Windows 10 or 11, 64-bit
 
-## Requirements
+AI Enhance uses Real-ESRGAN, which needs a graphics card with Vulkan support:
+every supported Mac has one, as do most Windows PCs from recent years. Where
+Real-ESRGAN can't run, AI Enhance uses a basic 2× upscaler instead.
 
-- **Python 3.12 or 3.13.** Not 3.14: the pinned OpenCV needs numpy < 2.3,
-  which has no Python 3.14 build, so pip would try to compile it and fail.
-  - Windows: install from [python.org](https://www.python.org/downloads/), or
-    with the Python install manager run `py install 3.13`. Use `py`, not
-    `python`, which may open the Microsoft Store instead.
-- **Node.js 20.19+ or 22.12+**
-- **Git** or GitHub Desktop
-- For the best AI quality: a GPU with Vulkan support (see step 4)
+## Install once
 
-## Setup
+1. **Node.js**: the LTS version from [nodejs.org](https://nodejs.org).
+2. **uv**: installs and manages Python for this project, so you don't need
+   to install Python yourself.
+   - macOS, in Terminal:
 
-### 1. Get the code
+     ```
+     curl -LsSf https://astral.sh/uv/install.sh | sh
+     ```
 
-```
-git clone https://github.com/Ninibardv/image-processor.git
-cd image-processor
-```
+   - Windows, in PowerShell:
 
-Or in GitHub Desktop: File → Clone repository.
+     ```
+     powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+     ```
 
-### 2. Backend
+   Open a new terminal window afterwards so `uv` is found.
+3. **The code**: `git clone https://github.com/Ninibardv/image-processor.git`,
+   or in GitHub Desktop: File → Clone repository.
 
-The environment must be `backend/.venv`, because `npm run dev` looks for it
-there.
+## Start
 
-macOS:
+Double-click the launcher in the project folder:
 
-```
-cd backend
-python3.13 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-cd ..
-```
+- macOS: `Start Image Studio.command`
+- Windows: `Start Image Studio.bat`
 
-Windows (PowerShell):
+The first start installs everything (Python 3.13, the packages and
+Real-ESRGAN, about 50 MB), which takes a few minutes. Later starts take
+seconds. The app opens in your browser. Keep the launcher window open while
+you use the app; close it to stop.
 
-```
-cd backend
-py -3.13 -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
-cd ..
-```
+If the project was downloaded as a ZIP instead of cloned, the system may ask
+before the first start: on macOS, right-click the launcher and choose Open;
+on Windows, choose More info → Run anyway.
 
-`requirements.txt` installs `opencv-contrib-python`. Don't add plain
-`opencv-python` next to it: the two conflict, and the fallback upscaler only
-exists in the contrib version.
-
-### 3. Frontend
+### From a terminal
 
 ```
 cd frontend
-npm install
-```
-
-### 4. Real-ESRGAN (optional, recommended)
-
-Not included in the repository. Without it the app still works, but AI
-Enhance falls back to a weaker 2× upscaler and Sharpen Text & Logos does
-nothing.
-
-Download the zip for your system from the
-[Real-ESRGAN v0.2.5.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0):
-
-- macOS: `realesrgan-ncnn-vulkan-20220424-macos.zip`
-- Windows: `realesrgan-ncnn-vulkan-20220424-windows.zip`
-
-Extract its contents into `backend/tools/realesrgan/` so the program sits
-directly in that folder:
-
-```
-backend/tools/realesrgan/
-├── realesrgan-ncnn-vulkan      Windows: realesrgan-ncnn-vulkan.exe and vcomp140*.dll
-└── models/
-    ├── realesrgan-x4plus.bin / .param
-    └── realesrgan-x4plus-anime.bin / .param
-```
-
-Windows "Extract All" adds a folder named after the zip, so move its contents
-up one level.
-
-On macOS, allow the program to run:
-
-```
-chmod +x backend/tools/realesrgan/realesrgan-ncnn-vulkan
-xattr -dr com.apple.quarantine backend/tools/realesrgan
-```
-
-The models folder is the same on both systems; only the program differs.
-
-## Run
-
-```
-cd frontend
+npm run setup
 npm run dev
 ```
 
-This starts both servers in one terminal, with their output prefixed `[api]`
-and `[web]`, and Ctrl+C stops both. Open http://localhost:5173.
+`npm run setup` is needed the first time only. Run it again to update the
+packages or to retry the Real-ESRGAN download. `npm run dev` starts the
+backend (`[api]`) and the web app (`[web]`) together and opens the browser;
+Ctrl+C stops both.
 
-To start them separately, use `npm run dev:api` and `npm run dev:web`.
+## Troubleshooting
 
-Port 5173 must be free: the backend only accepts requests from that address,
-so the dev server stops instead of moving to another port.
+- **Windows: "running scripts is disabled on this system"** when typing
+  `npm` in PowerShell. Use the launcher or Command Prompt instead, or allow
+  scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+- **Windows: AI Enhance fails when the project folder path has non-English
+  letters**, for example a Georgian or Cyrillic user name. OpenCV can't load
+  its models from such paths. Move the project to a plain path such as
+  `C:\Projects\image-processor`. Setup warns about this.
+- **Windows on ARM** (Snapdragon laptops): OpenCV has no ARM build, so use
+  64-bit Intel Python, which Windows runs in emulation. Before the first
+  start, run this in the `backend` folder:
+
+  ```
+  uv venv --python cpython-3.13-windows-x86_64-none
+  ```
+
+- **macOS 12 or older** isn't supported: the OpenCV version this project
+  uses needs macOS 13.
+- **The Real-ESRGAN download failed or was blocked**: the app still works,
+  with the basic upscaler. Start again while online, or install it by hand:
+  download `realesrgan-ncnn-vulkan-20220424-macos.zip` or
+  `realesrgan-ncnn-vulkan-20220424-windows.zip` from the
+  [Real-ESRGAN v0.2.5.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0)
+  and extract its contents into `backend/tools/realesrgan/`, so the program
+  sits directly in that folder next to its `models` folder. On macOS, then
+  run:
+
+  ```
+  chmod +x backend/tools/realesrgan/realesrgan-ncnn-vulkan
+  xattr -dr com.apple.quarantine backend/tools/realesrgan
+  ```
 
 ## process.py
 
-A separate batch script, not used by the app. It removes backgrounds from
-images in `input/` and saves transparent WebP files to `output/`.
-
-It needs `rembg[cpu]` in its own environment, not `backend/.venv`: rembg
-requires numpy 2.3 or newer, which breaks the backend's OpenCV. From the
-repository root:
-
-macOS:
+A separate batch script, not used by the app: it removes backgrounds from the
+images in `input/` and saves transparent WebP files to `output/`. Run it from
+the project folder:
 
 ```
-python3.13 -m venv .venv-process
-.venv-process/bin/python -m pip install "rembg[cpu]"
-.venv-process/bin/python process.py
+uv run --no-project --python 3.13 --with "rembg[cpu]" python process.py
 ```
 
-Windows (PowerShell):
+uv installs rembg in its own environment the first time. It can't share the
+backend's environment because it needs a newer numpy than the backend's
+OpenCV allows.
+
+## Development
+
+- `backend/`: FastAPI image processing API on http://127.0.0.1:8000. Python
+  packages are pinned in `pyproject.toml` and `uv.lock`; change them with
+  `uv add`.
+- `frontend/`: React + Vite interface. In development, Vite forwards
+  `/api/...` requests to the backend.
+
+Tests:
 
 ```
-py -3.13 -m venv .venv-process
-.\.venv-process\Scripts\python -m pip install "rembg[cpu]"
-.\.venv-process\Scripts\python process.py
+cd backend && uv run pytest
+cd frontend && npm test && npm run lint
 ```
