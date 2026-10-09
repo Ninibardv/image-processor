@@ -1,8 +1,7 @@
 
 import { useRef, useState } from "react";
+import { processImage, type EnhancementLevel } from "./api";
 import "./App.css";
-
-type EnhancementLevel = "natural" | "balanced" | "strong" | "ai";
 
 const DEFAULT_WIDTH = 800;
 const DEFAULT_HEIGHT = 1000;
@@ -84,36 +83,17 @@ function App() {
     setError("");
 
     try {
-      const formData = new FormData();
-
-      formData.append("file", file);
-      formData.append("filename", cleanName);
-      formData.append("width", String(width));
-      formData.append("height", String(height));
-      formData.append("enhance", String(enhance));
-      formData.append("enhancement_level", level);
-
-      if (enhance && level === "ai" && sharpenText) {
-        formData.append("sharpen_text", "true");
-      }
-
-      const response = await fetch("http://localhost:8000/process", {
-        method: "POST",
-        body: formData,
+      const { image } = await processImage({
+        file,
+        filename: cleanName,
+        width,
+        height,
+        enhance,
+        level,
+        sharpenText,
       });
 
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-
-        throw new Error(
-          typeof data?.detail === "string"
-            ? data.detail
-            : "Image processing failed."
-        );
-      }
-
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(image);
 
       const link = document.createElement("a");
       link.href = url;

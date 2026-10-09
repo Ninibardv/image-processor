@@ -13,7 +13,6 @@ import numpy as np
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from PIL import (
     Image,
@@ -27,17 +26,6 @@ app = FastAPI(title="Image Studio API")
 
 # Shows up in the uvicorn console output
 logger = logging.getLogger("uvicorn.error")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_methods=["POST"],
-    allow_headers=["*"],
-    expose_headers=["X-AI-Engine"],
-)
 
 DEFAULT_WIDTH = 800
 DEFAULT_HEIGHT = 1000
