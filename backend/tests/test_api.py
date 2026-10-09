@@ -3,6 +3,7 @@ from io import BytesIO
 from fastapi.testclient import TestClient
 from PIL import Image
 
+import main
 from main import app
 
 client = TestClient(app)
@@ -46,3 +47,37 @@ def test_process_rejects_invalid_filename():
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Use English letters, numbers, - or _"
+
+
+def test_ai_falls_back_to_fsrcnn_when_realesrgan_fails(monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("Real-ESRGAN could not process the image")
+
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: True)
+    monkeypatch.setattr(main, "realesrgan_upscale", broken)
+
+    response = process(enhancement_level="ai")
+
+    assert response.status_code == 200
+    assert response.headers["x-ai-engine"] == "fsrcnn"
+
+
+def test_ai_uses_fsrcnn_when_realesrgan_is_missing(monkeypatch):
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: False)
+
+    response = process(enhancement_level="ai")
+
+    assert response.status_code == 200
+    assert response.headers["x-ai-engine"] == "fsrcnn"
+
+
+def test_ai_end_to_end():
+    """Runs the real engines: Real-ESRGAN if it works here, else FSRCNN."""
+    response = process(enhancement_level="ai", sharpen_text="true")
+
+    assert response.status_code == 200
+    assert response.headers["x-ai-engine"] in {
+        "realesrgan",
+        "realesrgan+lettering",
+        "fsrcnn",
+    }

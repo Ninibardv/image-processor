@@ -2,6 +2,7 @@
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+import logging
 import os
 import re
 import subprocess
@@ -23,6 +24,9 @@ from PIL import (
 )
 
 app = FastAPI(title="Image Studio API")
+
+# Shows up in the uvicorn console output
+logger = logging.getLogger("uvicorn.error")
 
 app.add_middleware(
     CORSMiddleware,
@@ -303,9 +307,20 @@ def ai_upscale(image: Image.Image, sharpen_text=False):
     original = Image.new("RGB", image.size, BACKGROUND_COLOR)
     original.paste(image, (0, 0), image.getchannel("A"))
 
+    result = None
+
     if realesrgan_available():
+        try:
+            result = realesrgan_upscale(original)
+        except RuntimeError as error:
+            # e.g. no Vulkan graphics driver: use the built-in model
+            logger.warning("Real-ESRGAN failed, using FSRCNN: %s", error)
+
+    if result is None:
+        engine = "fsrcnn"
+        result = fsrcnn_upscale(original)
+    else:
         engine = "realesrgan"
-        result = realesrgan_upscale(original)
 
         if (
             sharpen_text
@@ -316,9 +331,6 @@ def ai_upscale(image: Image.Image, sharpen_text=False):
 
             if found:
                 engine = "realesrgan+lettering"
-    else:
-        engine = "fsrcnn"
-        result = fsrcnn_upscale(original)
 
     return result.convert("RGBA"), engine
 
