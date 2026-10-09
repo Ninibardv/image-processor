@@ -25,9 +25,18 @@ export function suggestFilename(fileName: string): string {
     .replace(/[-_]+$/, "");
 }
 
-// The file in a paste or drop, or null for text
+// The file in a paste or drop, or null for text. Spreadsheet and word
+// processor apps put a picture of the copied cells next to the text, so a
+// paste that lands in a text field is only taken as an upload when it
+// carries no text alongside the image
 export function pastedFile(
-  data: Pick<DataTransfer, "files"> | null
+  data:
+    | (Pick<DataTransfer, "files"> & Partial<Pick<DataTransfer, "types">>)
+    | null,
+  intoTextField = false
 ): File | null {
-  return data?.files[0] ?? null;
+  if (!data) return null;
+  if (intoTextField && data.types?.includes("text/plain")) return null;
+
+  return data.files[0] ?? null;
 }

@@ -128,9 +128,18 @@ function App() {
   }
 
   const onPaste = useEffectEvent((event: ClipboardEvent) => {
-    const pasted = pastedFile(event.clipboardData);
+    const target = event.target as HTMLElement | null;
+    const intoTextField =
+      target !== null &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable);
 
-    // Text pastes, e.g. into the filename, carry no file: leave them
+    const pasted = pastedFile(event.clipboardData, intoTextField);
+
+    // Text pastes, e.g. into the filename, carry no file: leave them.
+    // Spreadsheet/word processor pastes into a text field also carry a
+    // picture of the copied cells alongside the text: leave those too
     if (pasted) {
       event.preventDefault();
       selectFile(pasted);

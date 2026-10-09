@@ -48,4 +48,34 @@ describe("pastedFile", () => {
     expect(pastedFile({ files: [] as unknown as FileList })).toBeNull();
     expect(pastedFile(null)).toBeNull();
   });
+
+  it("takes an image-only paste into a text field as an upload", () => {
+    expect(
+      pastedFile(
+        { files: [image] as unknown as FileList, types: ["Files"] },
+        true
+      )
+    ).toBe(image);
+  });
+
+  it("lets a text+image paste into a text field paste as text", () => {
+    expect(
+      pastedFile(
+        {
+          files: [image] as unknown as FileList,
+          types: ["text/plain", "Files"],
+        },
+        true
+      )
+    ).toBeNull();
+  });
+
+  it("still takes a text+image paste elsewhere on the page as an upload", () => {
+    expect(
+      pastedFile({
+        files: [image] as unknown as FileList,
+        types: ["text/plain", "Files"],
+      })
+    ).toBe(image);
+  });
 });
