@@ -323,6 +323,18 @@ def ai_upscale(image: Image.Image, sharpen_text=False):
     return result.convert("RGBA"), engine
 
 
+@app.get("/status")
+def status():
+    """Which engines AI Enhance can use on this computer."""
+    return {
+        "realesrgan": realesrgan_available(),
+        "sharpen_text": (
+            TEXT_MODEL_PATH.is_file()
+            and realesrgan_available(REALESRGAN_LINE_MODEL)
+        ),
+    }
+
+
 @app.post("/process")
 async def process_image(
     file: UploadFile = File(...),

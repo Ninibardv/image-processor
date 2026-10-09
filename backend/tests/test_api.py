@@ -81,3 +81,21 @@ def test_ai_end_to_end():
         "realesrgan+lettering",
         "fsrcnn",
     }
+
+
+def test_status_when_realesrgan_is_installed(monkeypatch):
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: True)
+
+    response = client.get("/status")
+
+    assert response.status_code == 200
+    assert response.json() == {"realesrgan": True, "sharpen_text": True}
+
+
+def test_status_when_realesrgan_is_missing(monkeypatch):
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: False)
+
+    assert client.get("/status").json() == {
+        "realesrgan": False,
+        "sharpen_text": False,
+    }
