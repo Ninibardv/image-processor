@@ -5,6 +5,8 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   server: {
+    // Skipped when BROWSER=none
+    open: true,
     proxy: {
       // The backend started by npm run dev:api. 127.0.0.1, not
       // localhost: Node may resolve localhost to IPv6 while uvicorn
