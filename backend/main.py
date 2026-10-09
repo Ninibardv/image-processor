@@ -55,7 +55,10 @@ REALESRGAN_DIR = (
     / "tools"
     / "realesrgan"
 )
-REALESRGAN_BIN = REALESRGAN_DIR / "realesrgan-ncnn-vulkan"
+REALESRGAN_BIN = REALESRGAN_DIR / (
+    "realesrgan-ncnn-vulkan.exe" if os.name == "nt"
+    else "realesrgan-ncnn-vulkan"
+)
 REALESRGAN_MODELS = REALESRGAN_DIR / "models"
 REALESRGAN_MODEL = "realesrgan-x4plus"
 # Draws thin strokes cleanly but flattens surfaces, so it is only

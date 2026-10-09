@@ -1,0 +1,9 @@
+fastapi==0.143.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
+pillow==12.3.0
+numpy==2.2.6
+# Contrib build is needed for cv2.dnn_superres (FSRCNN)
+# 4.12 is the last release with Intel macOS 13 wheels. It needs
+# numpy < 2.3, which has no Python 3.14 wheels: use Python 3.12 or 3.13
+opencv-contrib-python==4.12.0.88
