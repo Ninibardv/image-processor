@@ -11,7 +11,8 @@ exports it as WebP.
 
 AI Enhance uses Real-ESRGAN, which needs a graphics card with Vulkan support:
 every supported Mac has one, as do most Windows PCs from recent years. Where
-Real-ESRGAN can't run, AI Enhance uses a basic 2× upscaler instead.
+Real-ESRGAN can't run, AI Enhance uses a basic 2× upscaler instead, and the
+app says which one made each image.
 
 ## Install once
 

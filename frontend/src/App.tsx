@@ -1,11 +1,18 @@
 
-import { useRef, useState } from "react";
-import { processImage, type EnhancementLevel } from "./api";
+import { useEffect, useRef, useState } from "react";
+import {
+  fetchStatus,
+  processImage,
+  type EnhancementLevel,
+  type ServerStatus,
+} from "./api";
+import { describeEngine } from "./engine";
 import "./App.css";
 
 const DEFAULT_WIDTH = 800;
 const DEFAULT_HEIGHT = 1000;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const STATUS_RETRY_MS = 2000;
 const levels: {
   value: EnhancementLevel;
   title: string;
@@ -34,6 +41,44 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const [status, setStatus] = useState<ServerStatus | null>(null);
+  const [engine, setEngine] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+
+  // Ask which engines are installed. The backend may still be starting
+  // when the page opens, so retry quietly until it answers
+  useEffect(() => {
+    let active = true;
+    let retry: number | undefined;
+
+    async function check() {
+      try {
+        const next = await fetchStatus();
+        if (active) setStatus(next);
+      } catch {
+        if (active) retry = window.setTimeout(check, STATUS_RETRY_MS);
+      }
+    }
+
+    check();
+
+    return () => {
+      active = false;
+      window.clearTimeout(retry);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!loading) return;
+
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [loading]);
+
   const cleanName = filename.trim().replace(/\.webp$/i, "");
   const validName = /^[A-Za-z0-9_-]{1,80}$/.test(cleanName);
 
@@ -55,6 +100,7 @@ function App() {
 
   function selectFile(selected: File | null) {
     setError("");
+    setEngine(null);
 
     if (!selected) {
       showFile(null);
@@ -79,11 +125,13 @@ function App() {
   async function generateImage() {
     if (!file || !validName || !validDimensions || loading) return;
 
+    setElapsed(0);
     setLoading(true);
     setError("");
+    setEngine(null);
 
     try {
-      const { image } = await processImage({
+      const { image, engine: usedEngine } = await processImage({
         file,
         filename: cleanName,
         width,
@@ -92,6 +140,7 @@ function App() {
         level,
         sharpenText,
       });
+      setEngine(usedEngine);
 
       const url = URL.createObjectURL(image);
 
@@ -283,7 +332,15 @@ function App() {
                 </div>
               )}
 
-              {level === "ai" && (
+              {level === "ai" && status?.realesrgan === false && (
+                <p className="ai-warning" role="status">
+                  Real-ESRGAN isn't installed, so AI Enhance will use the
+                  basic 2× upscaler. To install it, start Image Studio
+                  with its launcher while online, or run npm run setup.
+                </p>
+              )}
+
+              {level === "ai" && status?.sharpenText !== false && (
                 <div className="sharpen-text">
                   <div className="enhancement-heading">
                     <div>
@@ -328,8 +385,16 @@ function App() {
           disabled={!file || !validName || !validDimensions || loading}
           onClick={generateImage}
         >
-          {loading ? "Processing image..." : "Generate & Download ↓"}
+          {loading
+            ? `Processing image... ${elapsed}s`
+            : "Generate & Download ↓"}
         </button>
+
+        {engine && !loading && (
+          <p className="result-note" role="status">
+            {describeEngine(engine)}
+          </p>
+        )}
 
         <p className="footer-note">Product images, simplified.</p>
       </section>

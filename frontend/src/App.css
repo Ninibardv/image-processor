@@ -351,6 +351,16 @@ h1 {
   line-height: 1.6;
 }
 
+.ai-warning {
+  margin: 14px 0 0;
+  padding: 12px;
+  background: #fbf3e2;
+  border-radius: 8px;
+  color: #7a5a12;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 /* Sharpen Text & Logos */
 
 .sharpen-text {
@@ -401,6 +411,13 @@ h1 {
 .error {
   color: #b42318;
   font-size: 13px;
+}
+
+.result-note {
+  margin: 12px 0 0;
+  color: #596b52;
+  font-size: 12px;
+  text-align: center;
 }
 
 .footer-note {
