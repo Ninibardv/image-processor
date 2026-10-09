@@ -3,6 +3,7 @@ name = "image-studio-backend"
 version = "0.1.0"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+    "certifi==2026.7.22",
     "fastapi==0.143.0",
     "numpy==2.2.6",
     # Contrib build is needed for cv2.dnn_superres (FSRCNN). 4.12 is the

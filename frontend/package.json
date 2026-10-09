@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "setup": "npm install && uv run --directory ../backend python setup_tools.py",
     "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "uv run --directory ../backend uvicorn main:app --reload --port 8000",
     "dev:web": "vite --strictPort",
