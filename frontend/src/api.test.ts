@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { processImage, type ProcessOptions } from "./api";
+import {
+  fetchStatus,
+  processImage,
+  SERVER_DOWN,
+  type ProcessOptions,
+} from "./api";
 
 const options: ProcessOptions = {
   file: new File(["image"], "chair.png", { type: "image/png" }),
@@ -72,5 +77,41 @@ describe("processImage", () => {
     await expect(processImage(options)).rejects.toThrow(
       "Image processing failed."
     );
+  });
+});
+
+describe("unreachable server", () => {
+  it("reports when the dev server itself is down", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+    );
+
+    await expect(processImage(options)).rejects.toThrow(SERVER_DOWN);
+    await expect(fetchStatus()).rejects.toThrow(SERVER_DOWN);
+  });
+
+  it("reports when the proxy can't reach the backend", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => new Response("", { status: 502 }))
+    );
+
+    await expect(processImage(options)).rejects.toThrow(SERVER_DOWN);
+    await expect(fetchStatus()).rejects.toThrow(SERVER_DOWN);
+  });
+});
+
+describe("fetchStatus", () => {
+  it("reads which engines are installed", async () => {
+    const fetchMock = mockFetch(
+      Response.json({ realesrgan: true, sharpen_text: false })
+    );
+
+    expect(await fetchStatus()).toEqual({
+      realesrgan: true,
+      sharpenText: false,
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/status");
   });
 });
