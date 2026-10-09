@@ -143,7 +143,7 @@ def install_realesrgan():
 
         try:
             download(f"{RELEASE_URL}/{name}", archive)
-        except OSError as error:
+        except Exception as error:
             print(f"Warning: Real-ESRGAN download failed: {error}")
             print(f"Run npm run setup again when online. {FALLBACK_NOTE}")
             return
@@ -156,7 +156,25 @@ def install_realesrgan():
             print(f"Run npm run setup again. {FALLBACK_NOTE}")
             return
 
-        extract(archive, REALESRGAN_DIR, REALESRGAN_BIN.name)
+        # Extract into a staging folder next to the target first, so a
+        # crash partway through never leaves a half-filled REALESRGAN_DIR
+        REALESRGAN_DIR.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(
+            tempfile.mkdtemp(prefix=".realesrgan-", dir=REALESRGAN_DIR.parent)
+        )
+
+        try:
+            extract(archive, staging, REALESRGAN_BIN.name)
+        except Exception as error:
+            shutil.rmtree(staging, ignore_errors=True)
+            print(f"Warning: extracting Real-ESRGAN failed: {error}")
+            print(f"Run npm run setup again. {FALLBACK_NOTE}")
+            return
+
+        if REALESRGAN_DIR.exists():
+            shutil.rmtree(REALESRGAN_DIR)
+
+        shutil.move(str(staging), str(REALESRGAN_DIR))
 
     print(f"Real-ESRGAN installed in {REALESRGAN_DIR}")
 

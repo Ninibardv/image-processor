@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import os
 import shutil
 import sys
@@ -89,6 +90,30 @@ def test_failed_download_installs_nothing(release, monkeypatch, capsys):
 
     assert not release.exists()
     assert "download failed" in capsys.readouterr().out
+
+
+def test_incomplete_download_installs_nothing(release, monkeypatch, capsys):
+    def interrupted(url, path):
+        raise http.client.IncompleteRead(b"partial")
+
+    monkeypatch.setattr(setup_tools, "download", interrupted)
+
+    setup_tools.install_realesrgan()
+
+    assert not release.exists()
+    assert "download failed" in capsys.readouterr().out
+
+
+def test_extraction_failure_installs_nothing(release, monkeypatch, capsys):
+    def broken_extract(archive, target, binary_name):
+        raise zipfile.BadZipFile("bad zip")
+
+    monkeypatch.setattr(setup_tools, "extract", broken_extract)
+
+    setup_tools.install_realesrgan()
+
+    assert not release.exists()
+    assert "extracting real-esrgan failed" in capsys.readouterr().out.lower()
 
 
 def test_skips_download_when_installed(monkeypatch, capsys):
