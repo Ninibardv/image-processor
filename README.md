@@ -43,13 +43,23 @@ Double-click the launcher in the project folder:
 - Windows: `Start Image Studio.bat`
 
 The first start installs everything (Python 3.13, the packages and
-Real-ESRGAN, about 50 MB), which takes a few minutes. Later starts take
+Real-ESRGAN, about 150 MB), which takes a few minutes. Later starts take
 seconds. The app opens in your browser. Keep the launcher window open while
 you use the app; close it to stop.
 
+After updating the code (`git pull`), the launcher installs any new
+packages automatically before starting; from a terminal you can instead run
+`npm run setup` again yourself.
+
 If the project was downloaded as a ZIP instead of cloned, the system may ask
-before the first start: on macOS, right-click the launcher and choose Open;
-on Windows, choose More info → Run anyway.
+before the first start:
+
+- **macOS 13 or 14**: right-click the launcher and choose Open.
+- **macOS 15 or newer**: right-click → Open no longer works (Gatekeeper
+  ignores it since Sequoia). Double-click the launcher once, then open
+  System Settings → Privacy & Security, scroll to the blocked-app notice
+  and choose Open Anyway.
+- **Windows**: choose More info → Run anyway.
 
 ### From a terminal
 
@@ -66,6 +76,9 @@ Ctrl+C stops both.
 
 ## Troubleshooting
 
+- **The app closes right away / port 8000 is already in use**: another
+  program (or a second Image Studio window) uses port 8000; close it and
+  start again.
 - **Windows: "running scripts is disabled on this system"** when typing
   `npm` in PowerShell. Use the launcher or Command Prompt instead, or allow
   scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
