@@ -17,10 +17,12 @@ where uv >nul 2>nul || (
   goto fail
 )
 
-rem First start, or Real-ESRGAN still missing: install what's needed
+rem First start, Real-ESRGAN still missing, or new packages since the last
+rem run: install what's needed
 if not exist node_modules goto setup
 if not exist ..\backend\.venv goto setup
 if not exist ..\backend\tools\realesrgan goto setup
+node -e "const f=require('fs');process.exit(f.statSync('package-lock.json').mtimeMs>f.statSync('node_modules/.package-lock.json').mtimeMs?1:0)" || goto setup
 goto run
 
 :setup
@@ -30,7 +32,7 @@ call npm run setup || (
 )
 
 :run
-call npm run dev
+call npm run dev || goto fail
 exit /b 0
 
 :fail
