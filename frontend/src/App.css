@@ -83,6 +83,25 @@ h1 {
   border-color: #202321;
 }
 
+.upload.dragging {
+  background: #eef0eb;
+  border-color: #596b52;
+}
+
+.upload:has(input:focus-visible) {
+  outline: 2px solid #64748b;
+  outline-offset: 3px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .upload img {
   max-width: 90%;
   max-height: 90%;
