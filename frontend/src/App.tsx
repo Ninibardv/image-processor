@@ -8,6 +8,7 @@ import {
 } from "./api";
 import { describeEngine } from "./engine";
 import { parseDimension, pastedFile, suggestFilename } from "./files";
+import { saveImage } from "./save";
 import "./App.css";
 
 const DEFAULT_WIDTH = 800;
@@ -181,18 +182,10 @@ function App() {
         sharpenText,
       });
       setEngine(usedEngine);
+      // Processing is done; the timer shouldn't run while the Save dialog is open
+      setLoading(false);
 
-      const url = URL.createObjectURL(image);
-
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${cleanName}.webp`;
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await saveImage(image, `${cleanName}.webp`);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unexpected error."
