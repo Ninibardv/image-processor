@@ -74,6 +74,13 @@ packages or to retry the Real-ESRGAN download. `npm run dev` starts the
 backend (`[api]`) and the web app (`[web]`) together and opens the browser;
 Ctrl+C stops both.
 
+## Desktop app
+
+Image Studio can also be installed as a normal program, with nothing else
+to set up: `Image Studio Setup <version>.exe` on Windows and a `.dmg` on
+Mac. How to build them: [BUILDING.md](BUILDING.md). How to install them:
+[installer/INSTALL.txt](installer/INSTALL.txt).
+
 ## Troubleshooting
 
 - **The app closes right away / port 8000 is already in use**: another

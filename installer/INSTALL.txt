@@ -1,0 +1,45 @@
+IMAGE STUDIO: INSTALLATION
+==========================
+
+No internet connection is needed.
+
+WINDOWS (Windows 10 or 11, 64-bit)
+1. Double-click "Image Studio Setup 1.0.0.exe".
+2. Click Next, then Install. You can tick "Create a desktop shortcut".
+3. Open Image Studio from the Start menu or the desktop.
+
+If Windows shows "Windows protected your PC": click "More info",
+then "Run anyway".
+If the window stays blank on Windows 10, install the Microsoft Edge
+WebView2 Runtime from microsoft.com.
+If AI Enhance shows an error and your Windows user name has
+non-English letters, send us the log file (see SUPPORT below).
+To uninstall: Settings > Apps (Windows 10: Apps & features) >
+Image Studio.
+
+MAC (macOS 13 Ventura or newer)
+Use "Image Studio 1.0.0 (Apple Silicon).dmg" on Macs with an M-series
+chip and "Image Studio 1.0.0 (Intel).dmg" on Intel Macs
+(Apple menu > About This Mac shows which one you have).
+
+1. Double-click the .dmg file. A window opens.
+2. Drag "Image Studio" into the Applications folder.
+   If your Mac asks for a password, drag it into your own
+   Applications folder or onto the Desktop instead; it works
+   from anywhere.
+3. Open Image Studio from Applications (or Launchpad).
+
+If macOS says the app can't be opened: open System Settings >
+Privacy & Security, scroll down and click "Open Anyway". Your Mac
+may then ask for your Mac login password.
+To uninstall: drag Image Studio to the Bin.
+
+USING IT
+Upload a product photo, choose the size and enhancement and click
+"Generate & Download". AI Enhance takes from a few seconds up to
+about a minute. Results are saved where you choose.
+
+SUPPORT
+If something goes wrong, send us the log file:
+- Windows: %LOCALAPPDATA%\Image Studio\logs\app.log
+- Mac: ~/Library/Logs/Image Studio/app.log
