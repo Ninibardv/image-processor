@@ -99,3 +99,22 @@ def test_status_when_realesrgan_is_missing(monkeypatch):
         "realesrgan": False,
         "sharpen_text": False,
     }
+
+
+def test_realesrgan_runs_without_a_console_window(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen.update(kwargs)
+        raise OSError("not really running")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+
+    try:
+        main.realesrgan_upscale(Image.new("RGB", (8, 8)))
+    except RuntimeError:
+        pass
+
+    assert seen["creationflags"] == getattr(
+        main.subprocess, "CREATE_NO_WINDOW", 0
+    )

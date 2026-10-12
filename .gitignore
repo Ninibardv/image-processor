@@ -26,3 +26,7 @@ backend/tools/
 
 # Local test output
 enhanced-*.png
+
+# Desktop app builds
+/build/
+/installers/

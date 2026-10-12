@@ -1,6 +1,6 @@
 [project]
 name = "image-studio-backend"
-version = "0.1.0"
+version = "1.0.0"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "certifi==2026.7.22",
@@ -20,12 +20,27 @@ dev = [
     "httpx2==2.13.1",
     "pytest==9.1.1",
 ]
+desktop = [
+    "pyinstaller==6.22.3",
+    "pywebview==6.2.1",
+]
 
 [tool.uv]
 # An app, not a library: nothing to build or install
 package = false
-# Fail fast instead of compiling OpenCV from source for an hour
-no-build = true
+# Fail fast instead of compiling these from source for an hour. (A blanket
+# no-build would also block pywebview's pure-Python proxy-tools, which only
+# ships as source)
+no-build-package = [
+    "httptools",
+    "numpy",
+    "opencv-contrib-python",
+    "pillow",
+    "pydantic-core",
+    "uvloop",
+    "watchfiles",
+    "websockets",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

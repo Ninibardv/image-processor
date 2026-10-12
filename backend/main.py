@@ -161,6 +161,8 @@ def realesrgan_upscale(image: Image.Image, model=REALESRGAN_MODEL):
                     ],
                     capture_output=True,
                     timeout=REALESRGAN_TIMEOUT,
+                    # Packaged Windows app: no black console window
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
         except subprocess.TimeoutExpired:
             raise RuntimeError("Real-ESRGAN timed out")
