@@ -1,23 +1,81 @@
 # Image Studio
 
-Prepares product photos for the web: centres the image on a white canvas at
-the chosen size, optionally enhances it (standard levels or AI upscaling) and
-exports it as WebP.
+Image Studio prepares product photos for an online catalog. It places each
+photo on a clean white canvas at the size you choose, can sharpen and
+enhance it, optionally with AI upscaling, and saves the result as a
+lightweight WebP file.
 
-## Supported computers
+It runs on your own computer, as an installed desktop app or from the source
+code, so photos never leave your machine.
 
-- macOS 13 Ventura or newer, Intel or Apple Silicon
-- Windows 10 or 11, 64-bit
+**Version 1.0.0** · Windows 10/11 (64-bit) · macOS 13 Ventura or newer (Intel
+and Apple Silicon)
 
-AI Enhance uses Real-ESRGAN, which needs a graphics card with Vulkan support:
-every supported Mac has one, as do most Windows PCs from recent years. Where
-Real-ESRGAN can't run, AI Enhance uses a basic 2× upscaler instead, and the
-app says which one made each image.
+## Features
 
-## Install once
+- **Upload:** click, drag and drop, or paste an image (JPG, PNG or WebP, up
+  to 10 MB).
+- **Output size:** 200 to 3000 px, default 800 × 1000. The product is
+  centred on a white background.
+- **Enhancement levels:**
+  - **Natural:** light correction.
+  - **Balanced:** the recommended setting.
+  - **Strong:** extra sharpness.
+  - **AI Enhance:** 4× upscaling with Real-ESRGAN before export, for the
+    sharpest detail. Where Real-ESRGAN can't run, it falls back to a basic
+    2× upscaler, and the app says which one made the image.
+- **Sharpen Text & Logos:** finds lettering automatically and redraws it
+  cleanly during AI Enhance.
+- **File name:** the output name is filled in from the uploaded file, and the
+  export is always a `.webp`.
 
-1. **Node.js**: the LTS version from [nodejs.org](https://nodejs.org).
-2. **uv**: installs and manages Python for this project, so you don't need
+## Two ways to use it
+
+| | Desktop app | From source |
+|---|---|---|
+| For | Everyday users | Developers, or anyone without an installer |
+| Needs | Nothing; everything is inside the installer | Node.js and uv |
+| Start | Double-click the app | Double-click a launcher or run `npm run dev` |
+| Opens in | Its own window | Your web browser |
+
+### 1. Desktop app (recommended)
+
+The installers contain everything: Python, the image engine and the AI
+models. No internet connection or admin password is needed.
+
+| System | Installer |
+|---|---|
+| Windows 10/11, 64-bit | `Image Studio Setup 1.0.0.exe` (about 95 MB) |
+| Mac with an Intel chip | `Image Studio 1.0.0 (Intel).dmg` (about 160 MB) |
+| Mac with an M-series chip | `Image Studio 1.0.0 (Apple Silicon).dmg` |
+
+The installers aren't stored in this repository. You get them from whoever
+builds them, or build them yourself (see [Building the
+installers](#building-the-installers)).
+
+**Windows:** run the setup file, then click Next and Install. It installs for
+your user only, with a Start-menu entry and an optional desktop shortcut.
+
+**Mac:** open the `.dmg` and drag Image Studio into Applications. If that
+asks for a password, drag it into your own Applications folder or onto the
+Desktop instead; it works from anywhere.
+
+The installers aren't code-signed yet, so on first launch:
+
+- **Windows** may show "Windows protected your PC". Choose **More info →
+  Run anyway**.
+- **macOS** may say the app can't be opened. Open **System Settings →
+  Privacy & Security** and choose **Open Anyway**.
+
+The full guide for people receiving the installers is
+[installer/INSTALL.txt](installer/INSTALL.txt).
+
+### 2. From source
+
+Install once:
+
+1. **Node.js:** the LTS version from [nodejs.org](https://nodejs.org).
+2. **uv:** installs and manages Python for this project, so you don't need
    to install Python yourself.
    - macOS, in Terminal:
 
@@ -32,36 +90,29 @@ app says which one made each image.
      ```
 
    Open a new terminal window afterwards so `uv` is found.
-3. **The code**: `git clone https://github.com/Ninibardv/image-processor.git`,
+3. **The code:** `git clone https://github.com/Ninibardv/image-processor.git`,
    or in GitHub Desktop: File → Clone repository.
 
-## Start
-
-Double-click the launcher in the project folder:
+Then double-click the launcher in the project folder:
 
 - macOS: `Start Image Studio.command`
 - Windows: `Start Image Studio.bat`
 
 The first start installs everything (Python 3.13, the packages and
-Real-ESRGAN, about 150 MB), which takes a few minutes. Later starts take
+Real-ESRGAN, about 150 MB), which takes a few minutes; later starts take
 seconds. The app opens in your browser. Keep the launcher window open while
-you use the app; close it to stop.
-
-After updating the code (`git pull`), the launcher installs any new
-packages automatically before starting; from a terminal you can instead run
-`npm run setup` again yourself.
+you use the app, and close it to stop. After a `git pull`, the launcher
+installs any new packages automatically.
 
 If the project was downloaded as a ZIP instead of cloned, the system may ask
 before the first start:
 
-- **macOS 13 or 14**: right-click the launcher and choose Open.
-- **macOS 15 or newer**: right-click → Open no longer works (Gatekeeper
-  ignores it since Sequoia). Double-click the launcher once, then open
-  System Settings → Privacy & Security, scroll to the blocked-app notice
-  and choose Open Anyway.
-- **Windows**: choose More info → Run anyway.
+- **macOS 13 or 14:** right-click the launcher and choose Open.
+- **macOS 15 or newer:** double-click the launcher once, then open System
+  Settings → Privacy & Security and choose Open Anyway.
+- **Windows:** choose More info → Run anyway.
 
-### From a terminal
+**From a terminal instead:**
 
 ```
 cd frontend
@@ -69,30 +120,50 @@ npm run setup
 npm run dev
 ```
 
-`npm run setup` is needed the first time only. Run it again to update the
+`npm run setup` is needed the first time only; run it again to update the
 packages or to retry the Real-ESRGAN download. `npm run dev` starts the
-backend (`[api]`) and the web app (`[web]`) together and opens the browser;
+backend (`[api]`) and the web app (`[web]`) together and opens the browser.
 Ctrl+C stops both.
 
-## Desktop app
+## Building the installers
 
-Image Studio can also be installed as a normal program, with nothing else
-to set up: `Image Studio Setup <version>.exe` on Windows and a `.dmg` on
-Mac. How to build them: [BUILDING.md](BUILDING.md). How to install them:
-[installer/INSTALL.txt](installer/INSTALL.txt).
+Each installer is built on its own kind of computer: Windows on a Windows
+PC, the Intel `.dmg` on an Intel Mac, the Apple Silicon `.dmg` on an
+M-series Mac. From the project folder:
+
+```
+uv run --directory backend --group desktop python ../installer/build_installer.py
+```
+
+The script:
+
+1. builds the interface;
+2. bundles the app with PyInstaller;
+3. runs the packaged app's self-test;
+4. makes the installer in `installers/<version>/`, next to `INSTALL.txt`.
+
+Windows also needs Inno Setup 6. [BUILDING.md](BUILDING.md) has the
+details, plus a one-prompt instruction for building with Claude Code.
 
 ## Troubleshooting
 
-- **The app closes right away / port 8000 is already in use**: another
-  program (or a second Image Studio window) uses port 8000; close it and
-  start again.
+- **Something went wrong in the desktop app:** the log file is at
+  `%LOCALAPPDATA%\Image Studio\logs\app.log` (Windows) or
+  `~/Library/Logs/Image Studio/app.log` (Mac).
+- **Windows: the app window stays blank (Windows 10):** install the Microsoft
+  Edge WebView2 Runtime from microsoft.com.
+- **From source: the app closes right away or port 8000 is already in
+  use:** another program, or a second Image Studio window, uses port 8000.
+  Close it and start again.
 - **Windows: "running scripts is disabled on this system"** when typing
   `npm` in PowerShell. Use the launcher or Command Prompt instead, or allow
   scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-- **Windows: AI Enhance fails when the project folder path has non-English
-  letters**, for example a Georgian or Cyrillic user name. OpenCV can't load
-  its models from such paths. Move the project to a plain path such as
-  `C:\Projects\image-processor`. Setup warns about this.
+- **Windows, from source: AI Enhance fails when the project folder path has
+  non-English letters,** for example a Georgian or Cyrillic user name.
+  OpenCV can't load its models from such paths. Move the project to a plain
+  path such as `C:\Projects\image-processor`; setup warns about this. The
+  desktop app usually works around it by itself; if it can't, it says so
+  in its log file.
 - **Windows on ARM** (Snapdragon laptops): OpenCV has no ARM build, so use
   64-bit Intel Python, which Windows runs in emulation. Before the first
   start, run this in the `backend` folder:
@@ -103,25 +174,63 @@ Mac. How to build them: [BUILDING.md](BUILDING.md). How to install them:
 
 - **macOS 12 or older** isn't supported: the OpenCV version this project
   uses needs macOS 13.
-- **The Real-ESRGAN download failed or was blocked**: the app still works,
-  with the basic upscaler. Start again while online, or install it by hand:
-  download `realesrgan-ncnn-vulkan-20220424-macos.zip` or
-  `realesrgan-ncnn-vulkan-20220424-windows.zip` from the
-  [Real-ESRGAN v0.2.5.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0)
-  and extract its contents into `backend/tools/realesrgan/`, so the program
-  sits directly in that folder next to its `models` folder. On macOS, then
-  run:
+- **The Real-ESRGAN download failed or was blocked:** the app still works,
+  with the basic upscaler. Start again while online, or install it by hand.
+  1. Download `realesrgan-ncnn-vulkan-20220424-macos.zip` or
+     `realesrgan-ncnn-vulkan-20220424-windows.zip` from the
+     [Real-ESRGAN v0.2.5.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0).
+  2. Extract its contents into `backend/tools/realesrgan/`, so the program
+     sits directly in that folder next to its `models` folder.
+  3. On macOS, then run:
 
-  ```
-  chmod +x backend/tools/realesrgan/realesrgan-ncnn-vulkan
-  xattr -dr com.apple.quarantine backend/tools/realesrgan
-  ```
+     ```
+     chmod +x backend/tools/realesrgan/realesrgan-ncnn-vulkan
+     xattr -dr com.apple.quarantine backend/tools/realesrgan
+     ```
+
+## Project structure
+
+```
+backend/                    FastAPI image processing API (Python 3.13, uv)
+  main.py                   image processing: enhancement, AI upscaling, export
+  desktop.py                desktop app: local server + native window
+  setup_tools.py            downloads Real-ESRGAN for this system
+  models/                   FSRCNN upscaler and text detection models
+  tests/                    pytest suite
+frontend/                   React + Vite interface
+installer/                  installer build script, Windows recipe, INSTALL.txt
+Start Image Studio.command  macOS launcher (run from source)
+Start Image Studio.bat      Windows launcher (run from source)
+BUILDING.md                 how to build the installers
+process.py                  separate background-removal batch script
+```
+
+## Development
+
+- `backend/` serves the API on http://127.0.0.1:8000. Python packages are
+  pinned in `pyproject.toml` and `uv.lock`; change them with `uv add`. The
+  packaging tools are in the separate `desktop` dependency group.
+- `frontend/` is the React + Vite interface. In development, Vite forwards
+  `/api/...` requests to the backend.
+
+Tests:
+
+```
+cd backend && uv run pytest
+uv run --directory backend --group desktop pytest ../installer
+cd frontend && npm test && npm run lint
+```
+
+The second command runs from the project folder.
+
+GitHub Actions runs the setup and these tests on Windows, Apple Silicon and
+Intel macOS for pull requests, pushes to `main` and on demand.
 
 ## process.py
 
-A separate batch script, not used by the app: it removes backgrounds from the
-images in `input/` and saves transparent WebP files to `output/`. Run it from
-the project folder:
+A separate batch script, not used by the app. It removes backgrounds from
+the images in `input/` and saves transparent WebP files to `output/`. Run it
+from the project folder:
 
 ```
 uv run --no-project --python 3.13 --with "rembg[cpu]" python process.py
@@ -131,17 +240,14 @@ uv installs rembg in its own environment the first time. It can't share the
 backend's environment because it needs a newer numpy than the backend's
 OpenCV allows.
 
-## Development
+## Credits
 
-- `backend/`: FastAPI image processing API on http://127.0.0.1:8000. Python
-  packages are pinned in `pyproject.toml` and `uv.lock`; change them with
-  `uv add`.
-- `frontend/`: React + Vite interface. In development, Vite forwards
-  `/api/...` requests to the backend.
+- [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao Wang et
+  al., used through its ncnn/Vulkan release for AI upscaling.
+- [OpenCV](https://opencv.org): the FSRCNN super-resolution model and the
+  PP-OCRv3 text detection model (from the OpenCV model zoo).
+- [pywebview](https://pywebview.flowrl.com) for the desktop window and
+  [PyInstaller](https://pyinstaller.org) and [Inno
+  Setup](https://jrsoftware.org/isinfo.php) for packaging.
 
-Tests:
-
-```
-cd backend && uv run pytest
-cd frontend && npm test && npm run lint
-```
+See each project for its license.
