@@ -5,7 +5,6 @@
 
 body {
   margin: 0;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
   background: #f5f5f2;
   color: #202321;
 }
@@ -81,6 +80,25 @@ h1 {
 .upload:hover {
   background: #f6f6f2;
   border-color: #202321;
+}
+
+.upload.dragging {
+  background: #eef0eb;
+  border-color: #596b52;
+}
+
+.upload:has(input:focus-visible) {
+  outline: 2px solid #64748b;
+  outline-offset: 3px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .upload img {
@@ -351,6 +369,16 @@ h1 {
   line-height: 1.6;
 }
 
+.ai-warning {
+  margin: 14px 0 0;
+  padding: 12px;
+  background: #fbf3e2;
+  border-radius: 8px;
+  color: #7a5a12;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 /* Sharpen Text & Logos */
 
 .sharpen-text {
@@ -401,6 +429,13 @@ h1 {
 .error {
   color: #b42318;
   font-size: 13px;
+}
+
+.result-note {
+  margin: 12px 0 0;
+  color: #596b52;
+  font-size: 12px;
+  text-align: center;
 }
 
 .footer-note {

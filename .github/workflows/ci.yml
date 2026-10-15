@@ -1,0 +1,63 @@
+name: CI
+
+# macOS minutes count 10x against a private repo's Actions quota, so
+# this runs on pull requests, pushes to main and by hand only
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows, Apple Silicon Mac, Intel Mac
+        os: [windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: astral-sh/setup-uv@v10.3.0
+
+      - name: npm run setup
+        working-directory: frontend
+        run: npm run setup
+
+      - name: Real-ESRGAN was installed
+        working-directory: backend
+        run: uv run python -c "import sys, setup_tools; sys.exit(not setup_tools.is_installed())"
+
+      # Runners have no GPU, so AI tests exercise the FSRCNN fallback
+      - name: Backend tests
+        working-directory: backend
+        run: uv run pytest
+
+      - name: Frontend lint, tests and build
+        working-directory: frontend
+        run: |
+          npm run lint
+          npm test
+          npm run build
+
+      - name: macOS launcher syntax
+        if: runner.os == 'macOS'
+        run: bash -n "Start Image Studio.command"

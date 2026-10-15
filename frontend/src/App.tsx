@@ -1,12 +1,20 @@
 
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  fetchStatus,
+  processImage,
+  type EnhancementLevel,
+  type ServerStatus,
+} from "./api";
+import { describeEngine } from "./engine";
+import { parseDimension, pastedFile, suggestFilename } from "./files";
+import { saveImage } from "./save";
 import "./App.css";
-
-type EnhancementLevel = "natural" | "balanced" | "strong" | "ai";
 
 const DEFAULT_WIDTH = 800;
 const DEFAULT_HEIGHT = 1000;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const STATUS_RETRY_MS = 2000;
 const levels: {
   value: EnhancementLevel;
   title: string;
@@ -23,28 +31,64 @@ function App() {
   const [filename, setFilename] = useState("");
   const [preview, setPreview] = useState("");
 
-  const [width, setWidth] = useState(DEFAULT_WIDTH);
-  const [height, setHeight] = useState(DEFAULT_HEIGHT);
+  const [width, setWidth] = useState(String(DEFAULT_WIDTH));
+  const [height, setHeight] = useState(String(DEFAULT_HEIGHT));
 
   const [enhance, setEnhance] = useState(true);
   const [level, setLevel] = useState<EnhancementLevel>("balanced");
 
   const [sharpenText, setSharpenText] = useState(true);
   const previewUrl = useRef("");
+  const suggestedName = useRef("");
+  const [dragging, setDragging] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const [status, setStatus] = useState<ServerStatus | null>(null);
+  const [engine, setEngine] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+
+  // Ask which engines are installed. The backend may still be starting
+  // when the page opens, so retry quietly until it answers
+  useEffect(() => {
+    let active = true;
+    let retry: number | undefined;
+
+    async function check() {
+      try {
+        const next = await fetchStatus();
+        if (active) setStatus(next);
+      } catch {
+        if (active) retry = window.setTimeout(check, STATUS_RETRY_MS);
+      }
+    }
+
+    check();
+
+    return () => {
+      active = false;
+      window.clearTimeout(retry);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!loading) return;
+
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [loading]);
+
   const cleanName = filename.trim().replace(/\.webp$/i, "");
   const validName = /^[A-Za-z0-9_-]{1,80}$/.test(cleanName);
 
-  const validDimensions =
-    Number.isInteger(width) &&
-    Number.isInteger(height) &&
-    width >= 200 &&
-    width <= 3000 &&
-    height >= 200 &&
-    height <= 3000;
+  const widthPx = parseDimension(width);
+  const heightPx = parseDimension(height);
+  const validDimensions = widthPx !== null && heightPx !== null;
 
   function showFile(next: File | null) {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
@@ -56,6 +100,7 @@ function App() {
 
   function selectFile(selected: File | null) {
     setError("");
+    setEngine(null);
 
     if (!selected) {
       showFile(null);
@@ -74,56 +119,73 @@ function App() {
       return;
     }
 
+    // Fill in the output name unless the user typed their own
+    if (!filename.trim() || filename === suggestedName.current) {
+      suggestedName.current = suggestFilename(selected.name);
+      setFilename(suggestedName.current);
+    }
+
     showFile(selected);
   }
 
-  async function generateImage() {
-    if (!file || !validName || !validDimensions || loading) return;
+  const onPaste = useEffectEvent((event: ClipboardEvent) => {
+    const target = event.target as HTMLElement | null;
+    const intoTextField =
+      target !== null &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable);
 
+    const pasted = pastedFile(event.clipboardData, intoTextField);
+
+    // Text pastes, e.g. into the filename, carry no file: leave them.
+    // Spreadsheet/word processor pastes into a text field also carry a
+    // picture of the copied cells alongside the text: leave those too
+    if (pasted) {
+      event.preventDefault();
+      selectFile(pasted);
+    }
+  });
+
+  useEffect(() => {
+    const handlePaste = (event: ClipboardEvent) => onPaste(event);
+    // A file dropped outside the upload area would replace the page
+    const ignoreDrop = (event: DragEvent) => event.preventDefault();
+
+    window.addEventListener("paste", handlePaste);
+    window.addEventListener("dragover", ignoreDrop);
+    window.addEventListener("drop", ignoreDrop);
+
+    return () => {
+      window.removeEventListener("paste", handlePaste);
+      window.removeEventListener("dragover", ignoreDrop);
+      window.removeEventListener("drop", ignoreDrop);
+    };
+  }, []);
+
+  async function generateImage() {
+    if (!file || !validName || widthPx === null || heightPx === null || loading) return;
+
+    setElapsed(0);
     setLoading(true);
     setError("");
+    setEngine(null);
 
     try {
-      const formData = new FormData();
-
-      formData.append("file", file);
-      formData.append("filename", cleanName);
-      formData.append("width", String(width));
-      formData.append("height", String(height));
-      formData.append("enhance", String(enhance));
-      formData.append("enhancement_level", level);
-
-      if (enhance && level === "ai" && sharpenText) {
-        formData.append("sharpen_text", "true");
-      }
-
-      const response = await fetch("http://localhost:8000/process", {
-        method: "POST",
-        body: formData,
+      const { image, engine: usedEngine } = await processImage({
+        file,
+        filename: cleanName,
+        width: widthPx,
+        height: heightPx,
+        enhance,
+        level,
+        sharpenText,
       });
+      setEngine(usedEngine);
+      // Processing is done; the timer shouldn't run while the Save dialog is open
+      setLoading(false);
 
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-
-        throw new Error(
-          typeof data?.detail === "string"
-            ? data.detail
-            : "Image processing failed."
-        );
-      }
-
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${cleanName}.webp`;
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await saveImage(image, `${cleanName}.webp`);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unexpected error."
@@ -145,21 +207,39 @@ function App() {
         </header>
 
         {/* Image Upload */}
-        <label className="upload">
+        <label
+          className={`upload ${dragging ? "dragging" : ""}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={(event) => {
+            const next = event.relatedTarget as Node | null;
+            if (!event.currentTarget.contains(next)) setDragging(false);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+
+            // Dropping text instead of a file keeps the current image
+            const dropped = pastedFile(event.dataTransfer);
+            if (dropped) selectFile(dropped);
+          }}
+        >
           {preview ? (
             <img src={preview} alt="Selected product" />
           ) : (
             <div className="placeholder">
               <span className="upload-icon">↑</span>
               <strong>Upload product image</strong>
-              <small>JPG, PNG or WebP · Maximum 10 MB</small>
+              <small>Click, drop or paste · JPG, PNG or WebP · Maximum 10 MB</small>
             </div>
           )}
 
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            hidden
+            className="visually-hidden"
             onChange={(event) => {
               selectFile(event.target.files?.[0] ?? null);
               event.target.value = "";
@@ -180,7 +260,11 @@ function App() {
             maxLength={85}
             onChange={(event) => setFilename(event.target.value)}
           />
-          <small>Final file: {cleanName || "product"}.webp</small>
+          <small>
+            {cleanName
+              ? `Final file: ${cleanName}.webp`
+              : "Choose a name for the downloaded file"}
+          </small>
 
           {filename.trim() && !validName && (
             <small className="validation">
@@ -201,8 +285,8 @@ function App() {
               type="button"
               className="reset-button"
               onClick={() => {
-                setWidth(DEFAULT_WIDTH);
-                setHeight(DEFAULT_HEIGHT);
+                setWidth(String(DEFAULT_WIDTH));
+                setHeight(String(DEFAULT_HEIGHT));
               }}
             >
               ↻ Reset
@@ -219,9 +303,7 @@ function App() {
                 max="3000"
                 step="1"
                 value={width}
-                onChange={(event) =>
-                  setWidth(Number(event.target.value))
-                }
+                onChange={(event) => setWidth(event.target.value)}
               />
             </div>
 
@@ -234,9 +316,7 @@ function App() {
                 max="3000"
                 step="1"
                 value={height}
-                onChange={(event) =>
-                  setHeight(Number(event.target.value))
-                }
+                onChange={(event) => setHeight(event.target.value)}
               />
             </div>
           </div>
@@ -303,7 +383,15 @@ function App() {
                 </div>
               )}
 
-              {level === "ai" && (
+              {level === "ai" && status?.realesrgan === false && (
+                <p className="ai-warning" role="status">
+                  Real-ESRGAN isn't installed, so AI Enhance will use the
+                  basic 2× upscaler. To install it, start Image Studio
+                  with its launcher while online, or run npm run setup.
+                </p>
+              )}
+
+              {level === "ai" && status?.sharpenText !== false && (
                 <div className="sharpen-text">
                   <div className="enhancement-heading">
                     <div>
@@ -333,7 +421,7 @@ function App() {
         <div className="settings">
           <span>
             {validDimensions
-              ? `${width} × ${height} px`
+              ? `${widthPx} × ${heightPx} px`
               : "Invalid dimensions"}
           </span>
           <span>White background</span>
@@ -348,8 +436,16 @@ function App() {
           disabled={!file || !validName || !validDimensions || loading}
           onClick={generateImage}
         >
-          {loading ? "Processing image..." : "Generate & Download ↓"}
+          {loading
+            ? `Processing image... ${elapsed}s`
+            : "Generate & Download ↓"}
         </button>
+
+        {engine && !loading && (
+          <p className="result-note" role="status">
+            {describeEngine(engine)}
+          </p>
+        )}
 
         <p className="footer-note">Product images, simplified.</p>
       </section>

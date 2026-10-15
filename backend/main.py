@@ -2,6 +2,7 @@
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+import logging
 import os
 import re
 import subprocess
@@ -12,7 +13,6 @@ import numpy as np
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from PIL import (
     Image,
@@ -24,16 +24,8 @@ from PIL import (
 
 app = FastAPI(title="Image Studio API")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_methods=["POST"],
-    allow_headers=["*"],
-    expose_headers=["X-AI-Engine"],
-)
+# Shows up in the uvicorn console output
+logger = logging.getLogger("uvicorn.error")
 
 DEFAULT_WIDTH = 800
 DEFAULT_HEIGHT = 1000
@@ -55,7 +47,10 @@ REALESRGAN_DIR = (
     / "tools"
     / "realesrgan"
 )
-REALESRGAN_BIN = REALESRGAN_DIR / "realesrgan-ncnn-vulkan"
+REALESRGAN_BIN = REALESRGAN_DIR / (
+    "realesrgan-ncnn-vulkan.exe" if os.name == "nt"
+    else "realesrgan-ncnn-vulkan"
+)
 REALESRGAN_MODELS = REALESRGAN_DIR / "models"
 REALESRGAN_MODEL = "realesrgan-x4plus"
 # Draws thin strokes cleanly but flattens surfaces, so it is only
@@ -166,6 +161,8 @@ def realesrgan_upscale(image: Image.Image, model=REALESRGAN_MODEL):
                     ],
                     capture_output=True,
                     timeout=REALESRGAN_TIMEOUT,
+                    # Packaged Windows app: no black console window
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
         except subprocess.TimeoutExpired:
             raise RuntimeError("Real-ESRGAN timed out")
@@ -300,9 +297,20 @@ def ai_upscale(image: Image.Image, sharpen_text=False):
     original = Image.new("RGB", image.size, BACKGROUND_COLOR)
     original.paste(image, (0, 0), image.getchannel("A"))
 
+    result = None
+
     if realesrgan_available():
+        try:
+            result = realesrgan_upscale(original)
+        except RuntimeError as error:
+            # e.g. no Vulkan graphics driver: use the built-in model
+            logger.warning("Real-ESRGAN failed, using FSRCNN: %s", error)
+
+    if result is None:
+        engine = "fsrcnn"
+        result = fsrcnn_upscale(original)
+    else:
         engine = "realesrgan"
-        result = realesrgan_upscale(original)
 
         if (
             sharpen_text
@@ -313,11 +321,20 @@ def ai_upscale(image: Image.Image, sharpen_text=False):
 
             if found:
                 engine = "realesrgan+lettering"
-    else:
-        engine = "fsrcnn"
-        result = fsrcnn_upscale(original)
 
     return result.convert("RGBA"), engine
+
+
+@app.get("/status")
+def status():
+    """Which engines AI Enhance can use on this computer."""
+    return {
+        "realesrgan": realesrgan_available(),
+        "sharpen_text": (
+            TEXT_MODEL_PATH.is_file()
+            and realesrgan_available(REALESRGAN_LINE_MODEL)
+        ),
+    }
 
 
 @app.post("/process")
