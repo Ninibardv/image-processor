@@ -28,6 +28,17 @@ describe("chooseSaveLocation in a browser", () => {
     );
   });
 
+  it("offers the chosen format's file type", async () => {
+    const showSaveFilePicker = vi.fn().mockResolvedValue({});
+    vi.stubGlobal("window", { showSaveFilePicker });
+
+    await chooseSaveLocation("chair.png");
+
+    expect(showSaveFilePicker.mock.calls[0][0].types).toEqual([
+      { description: "PNG image", accept: { "image/png": [".png"] } },
+    ]);
+  });
+
   it("reports a cancelled Save dialog", async () => {
     const showSaveFilePicker = vi
       .fn()

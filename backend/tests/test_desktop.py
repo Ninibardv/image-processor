@@ -125,6 +125,15 @@ def test_save_image_adds_the_webp_extension(monkeypatch, tmp_path):
     assert not (tmp_path / "chair").exists()
 
 
+def test_save_image_adds_the_png_extension(monkeypatch, tmp_path):
+    fake_home(monkeypatch, tmp_path)
+    api = desktop.DesktopApi(save_dialog=30)
+    api._window = FakeWindow((str(tmp_path / "chair"),))
+
+    assert api.save_image("chair.png", base64.b64encode(b"x").decode())
+    assert (tmp_path / "chair.png").read_bytes() == b"x"
+
+
 def test_save_image_accepts_a_plain_path(monkeypatch, tmp_path):
     fake_home(monkeypatch, tmp_path)
     target = tmp_path / "chair.webp"

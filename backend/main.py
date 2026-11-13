@@ -32,8 +32,21 @@ DEFAULT_WIDTH = 800
 DEFAULT_HEIGHT = 1000
 BACKGROUND_COLOR = "#FFFFFF"
 WEBP_QUALITY = 92
+# 6, the slowest, takes seconds on a transparent image for files only
+# about 5% smaller
+WEBP_METHOD = 4
+# Name sent by the interface: (Pillow format, media type, extension)
+OUTPUT_FORMATS = {
+    "webp": ("WEBP", "image/webp", ".webp"),
+    "png": ("PNG", "image/png", ".png"),
+}
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_AI_PIXELS = 1_500_000
+# AI Enhance makes the image this many times the size it is shown at.
+# At 4 (Real-ESRGAN's scale) a photo is never shrunk below the size it
+# is shown at, so small lettering and logos keep their detail; only
+# pixels the export would throw away are skipped
+AI_OVERSAMPLE = 4
 
 Image.MAX_IMAGE_PIXELS = 40_000_000
 
@@ -83,6 +96,14 @@ BACKGROUND_MODEL_SIDE = 1024
 BACKGROUND_MODEL_OUTPUT = "output_image"
 # Mask values at or below this count as background when cropping
 BACKGROUND_CROP_THRESHOLD = 8
+# On a plain backdrop, colour differences (0-255, per channel) that
+# count as the same backdrop, and as clearly not the backdrop
+BACKDROP_TOLERANCE = 18
+BACKDROP_DIFFERENT = 40
+# Share of the photo's edge that must be one colour to count as plain
+BACKDROP_PLAIN_SHARE = 0.9
+# Enclosed gaps smaller than this share of the product are filled
+SMALL_HOLE_SHARE = 0.02
 
 _ai_model = None
 _text_model = None
@@ -332,6 +353,102 @@ def background_mask(image: Image.Image):
     )
 
 
+def backdrop_color(rgb):
+    """The photo's backdrop colour if its edge is one plain colour."""
+    height, width = rgb.shape[:2]
+    band = max(2, round(min(height, width) * 0.02))
+    edge = np.concatenate([
+        rgb[:band].reshape(-1, 3),
+        rgb[-band:].reshape(-1, 3),
+        rgb[:, :band].reshape(-1, 3),
+        rgb[:, -band:].reshape(-1, 3),
+    ])
+    color = np.median(edge, axis=0)
+    plain = np.abs(edge - color).max(axis=1) <= BACKDROP_TOLERANCE
+
+    return color if plain.mean() >= BACKDROP_PLAIN_SHARE else None
+
+
+def fill_product(rgb, model):
+    """Make the model's cut-out solid where the colours show product.
+
+    On packaging and printed boxes the model is often unsure: it makes
+    printed text, logos or a dark side of the box partly transparent.
+    On a plain backdrop, anything clearly not the backdrop colour that
+    touches the product is product, and so are small enclosed gaps such
+    as the inside of letters.
+    """
+    rgb = rgb.astype(np.int16)
+    color = backdrop_color(rgb)
+
+    if color is None:
+        return model
+
+    height, width = model.shape
+    difference = np.abs(rgb - color).max(axis=2)
+    sure = model > 128
+
+    # Different colours that join up with what the model is sure about:
+    # leaves out specks and anything not attached to the product
+    count, labels = cv2.connectedComponents(
+        ((difference > BACKDROP_DIFFERENT) | sure).astype(np.uint8),
+        connectivity=8,
+    )
+    attached = np.zeros(count, dtype=bool)
+    attached[np.unique(labels[sure])] = True
+    attached[0] = False
+    product = attached[labels]
+
+    if not product.any():
+        return model
+
+    # Fill enclosed gaps, except large ones showing the backdrop, such
+    # as the space inside a kettle handle
+    count, gaps, stats, _ = cv2.connectedComponentsWithStats(
+        (~product).astype(np.uint8),
+        connectivity=4,
+    )
+    size = product.sum()
+
+    for gap in range(1, count):
+        left, top, gap_width, gap_height, area = stats[gap]
+
+        if (
+            left == 0
+            or top == 0
+            or left + gap_width == width
+            or top + gap_height == height
+        ):
+            continue
+
+        region = gaps == gap
+        backdrop = (
+            difference[region] <= BACKDROP_TOLERANCE
+        ).mean() > BACKDROP_PLAIN_SHARE
+
+        if (
+            area < size * SMALL_HOLE_SHARE
+            or not backdrop
+            or model[region].mean() > 128
+        ):
+            product[region] = True
+
+    # A soft outline from how far each edge pixel is from the backdrop
+    inside = cv2.erode(
+        product.astype(np.uint8),
+        np.ones((5, 5), dtype=np.uint8),
+    ).astype(bool)
+    soft = np.clip(
+        (difference - BACKDROP_TOLERANCE * 0.5)
+        / (BACKDROP_DIFFERENT - BACKDROP_TOLERANCE * 0.5),
+        0,
+        1,
+    )
+    solid = np.where(inside, 1.0, np.where(product, soft, 0.0))
+
+    return np.maximum(model, (solid * 255).round().astype(np.uint8))
+
+
 def cut_out(image: Image.Image):
     """Mask for image's product, also keeping any existing transparency,
     and the typical colour of the background it removes."""
@@ -341,7 +458,11 @@ def cut_out(image: Image.Image):
     flat = Image.new("RGB", image.size, BACKGROUND_COLOR)
     flat.paste(image, (0, 0), alpha)
 
-    mask = ImageChops.darker(background_mask(flat), alpha)
+    model = np.asarray(background_mask(flat))
+    mask = ImageChops.darker(
+        Image.fromarray(fill_product(np.asarray(flat), model)),
+        alpha,
+    )
     background = (
         np.asarray(mask) <= BACKGROUND_CROP_THRESHOLD
     )
@@ -375,8 +496,34 @@ def remove_fringe(image: Image.Image, color):
     return Image.fromarray(data.round().astype(np.uint8), "RGBA")
 
 
-def ai_upscale(image: Image.Image, sharpen_text=False):
+def product_box(mask: Image.Image):
+    """Bounding box of the product in a cut-out mask, or None."""
+    return mask.point(
+        lambda value: 255 if value > BACKGROUND_CROP_THRESHOLD else 0
+    ).getbbox()
+
+
+def ai_upscale(image: Image.Image, sharpen_text=False, fit=None):
+    """fit: the size the result will be shown at, if known."""
     image = image.convert("RGBA")
+
+    # Real-ESRGAN always upscales 4x, and its time grows with the
+    # input's pixels: shrink first so the result is only as big as needed
+    if fit is not None and realesrgan_available():
+        ratio = (
+            min(fit[0] / image.width, fit[1] / image.height)
+            * AI_OVERSAMPLE
+            / REALESRGAN_SCALE
+        )
+
+        if ratio < 1:
+            image = image.resize(
+                (
+                    max(1, round(image.width * ratio)),
+                    max(1, round(image.height * ratio)),
+                ),
+                Image.Resampling.LANCZOS,
+            )
 
     # Limit large input images for memory and speed
     if image.width * image.height > MAX_AI_PIXELS:
@@ -445,13 +592,16 @@ async def process_image(
     height: int = Form(DEFAULT_HEIGHT),
     enhance: bool = Form(True),
     enhancement_level: str = Form("balanced"),
+    output_format: str = Form("webp"),
     sharpen_text: bool = Form(False),
     remove_background: bool = Form(False),
 ):
     name = filename.strip()
 
-    if name.lower().endswith(".webp"):
-        name = name[:-5]
+    for _, _, extension in OUTPUT_FORMATS.values():
+        if name.lower().endswith(extension):
+            name = name[: -len(extension)]
+            break
 
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name):
         raise HTTPException(
@@ -474,6 +624,14 @@ async def process_image(
             detail="Invalid enhancement level",
         )
 
+    if output_format not in OUTPUT_FORMATS:
+        raise HTTPException(
+            status_code=400,
+            detail="Output format must be webp or png",
+        )
+
+    save_format, media_type, extension = OUTPUT_FORMATS[output_format]
+
     if remove_background and not background_available():
         raise HTTPException(
             status_code=503,
@@ -485,7 +643,7 @@ async def process_image(
 
     headers = {
         "Content-Disposition":
-            f'attachment; filename="{name}.webp"'
+            f'attachment; filename="{name}{extension}"'
     }
 
     if file.content_type not in {
@@ -526,6 +684,34 @@ async def process_image(
                     detail=f"Background removal failed: {error}",
                 )
 
+            box = product_box(cutout)
+
+            if box is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "No product found to cut out. Turn off "
+                        "Remove background and try again."
+                    ),
+                )
+
+            # Enhance only the product, with a little room for the
+            # soft edge: much less work for AI Enhance
+            margin = max(2, round(max(image.size) * 0.02))
+            box = (
+                max(0, box[0] - margin),
+                max(0, box[1] - margin),
+                min(image.width, box[2] + margin),
+                min(image.height, box[3] + margin),
+            )
+            image = image.crop(box)
+            cutout = cutout.crop(box)
+
+        product_size = (
+            int(width * 0.90),
+            int(height * 0.90),
+        )
+
         # Enhance image
         if enhance:
             if enhancement_level == "ai":
@@ -534,6 +720,7 @@ async def process_image(
                         ai_upscale,
                         image,
                         sharpen_text,
+                        product_size,
                     )
                     headers["X-AI-Engine"] = engine
                 except (cv2.error, RuntimeError) as error:
@@ -553,31 +740,16 @@ async def process_image(
                 cutout.resize(image.size, Image.Resampling.LANCZOS)
             )
 
-            # Fit the product itself, not the empty space around it
-            box = image.getchannel("A").point(
-                lambda value: 255 if value > BACKGROUND_CROP_THRESHOLD else 0
-            ).getbbox()
+            # Fit the product itself, not the margin around it
+            box = product_box(image.getchannel("A"))
 
-            if box is None:
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        "No product found to cut out. Turn off "
-                        "Remove background and try again."
-                    ),
-                )
-
-            image = image.crop(box)
+            if box is not None:
+                image = image.crop(box)
 
             if background is not None:
                 image = remove_fringe(image, background)
 
         # Resize to selected output dimensions
-        product_size = (
-            int(width * 0.90),
-            int(height * 0.90),
-        )
-
         image.thumbnail(
             product_size,
             Image.Resampling.LANCZOS,
@@ -605,21 +777,24 @@ async def process_image(
                 image.getchannel("A"),
             )
 
-        # Export as WebP
+        # Export as WebP or PNG
         output = BytesIO()
 
-        canvas.save(
-            output,
-            format="WEBP",
-            quality=WEBP_QUALITY,
-            method=6,
-        )
+        if save_format == "WEBP":
+            canvas.save(
+                output,
+                format="WEBP",
+                quality=WEBP_QUALITY,
+                method=WEBP_METHOD,
+            )
+        else:
+            canvas.save(output, format="PNG")
 
         output.seek(0)
 
         return StreamingResponse(
             output,
-            media_type="image/webp",
+            media_type=media_type,
             headers=headers,
         )
 

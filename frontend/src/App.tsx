@@ -4,6 +4,7 @@ import {
   fetchStatus,
   processImage,
   type EnhancementLevel,
+  type OutputFormat,
   type ServerStatus,
 } from "./api";
 import { describeEngine } from "./engine";
@@ -25,6 +26,14 @@ const levels: {
   { value: "strong", title: "Strong", description: "Extra sharpness" },
   { value: "ai", title: "AI Enhance", description: "AI 4× upscaling" },
 ];
+const formats: {
+  value: OutputFormat;
+  title: string;
+  description: string;
+}[] = [
+  { value: "webp", title: "WebP", description: "Smaller file" },
+  { value: "png", title: "PNG", description: "Lossless, works everywhere" },
+];
 
 function App() {
   const [file, setFile] = useState<File | null>(null);
@@ -39,6 +48,7 @@ function App() {
 
   const [sharpenText, setSharpenText] = useState(true);
   const [removeBackground, setRemoveBackground] = useState(false);
+  const [format, setFormat] = useState<OutputFormat>("webp");
   const previewUrl = useRef("");
   const suggestedName = useRef("");
   const [dragging, setDragging] = useState(false);
@@ -84,7 +94,8 @@ function App() {
     return () => window.clearInterval(timer);
   }, [loading]);
 
-  const cleanName = filename.trim().replace(/\.webp$/i, "");
+  const cleanName = filename.trim().replace(/\.(webp|png)$/i, "");
+  const outputName = `${cleanName}.${format}`;
   const validName = /^[A-Za-z0-9_-]{1,80}$/.test(cleanName);
 
   const widthPx = parseDimension(width);
@@ -170,8 +181,6 @@ function App() {
   async function generateImage() {
     if (!file || !validName || widthPx === null || heightPx === null || loading) return;
 
-    const outputName = `${cleanName}.webp`;
-
     // First, while the click still counts: browsers only allow their
     // Save dialog right after one
     const target = await chooseSaveLocation(outputName);
@@ -192,6 +201,7 @@ function App() {
         level,
         sharpenText,
         removeBackground: transparent,
+        format,
       });
       setEngine(usedEngine);
       // Processing is done; the timer shouldn't run while the Save dialog is open
@@ -274,7 +284,7 @@ function App() {
           />
           <small>
             {cleanName
-              ? `Final file: ${cleanName}.webp`
+              ? `Final file: ${outputName}`
               : "Choose a name for the saved file"}
           </small>
 
@@ -283,6 +293,29 @@ function App() {
               Use English letters, numbers, - or _
             </small>
           )}
+        </div>
+
+        {/* File Format */}
+        <div className="field">
+          <span className="field-label" id="format-label">
+            File format
+          </span>
+          <div className="format-options" role="group" aria-labelledby="format-label">
+            {formats.map((option) => (
+              <button
+                type="button"
+                key={option.value}
+                className={`level-option ${
+                  format === option.value ? "active" : ""
+                }`}
+                onClick={() => setFormat(option.value)}
+                aria-pressed={format === option.value}
+              >
+                <strong>{option.title}</strong>
+                <small>{option.description}</small>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Custom Dimensions */}
@@ -470,7 +503,7 @@ function App() {
           <span>
             {transparent ? "Transparent background" : "White background"}
           </span>
-          <span>WebP</span>
+          <span>{format === "png" ? "PNG" : "WebP"}</span>
         </div>
 
         {error && <p className="error" role="alert">{error}</p>}

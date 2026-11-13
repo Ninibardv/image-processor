@@ -3,7 +3,7 @@
 Image Studio prepares product photos for an online catalog. It places each
 photo on a clean white canvas at the size you choose, can sharpen and
 enhance it, optionally with AI upscaling, and saves the result as a
-lightweight WebP file.
+lightweight WebP or PNG file.
 
 It runs on your own computer, as an installed desktop app or from the source
 code, so photos never leave your machine.
@@ -28,8 +28,9 @@ and Apple Silicon)
     2× upscaler, and the app says which one made the image.
 - **Sharpen Text & Logos:** finds lettering automatically and redraws it
   cleanly during AI Enhance.
-- **File name:** the output name is filled in from the uploaded file, and the
-  export is always a `.webp`.
+- **File name and format:** the output name is filled in from the uploaded
+  file. Export as WebP (smaller files) or PNG (lossless, opens everywhere);
+  both keep transparency.
 - **Save location:** the desktop app always asks where to save. In a
   browser, Chrome and Edge ask too; other browsers download to the
   downloads folder, unless their settings ask where to save each download.

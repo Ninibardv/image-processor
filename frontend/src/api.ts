@@ -1,5 +1,7 @@
 export type EnhancementLevel = "natural" | "balanced" | "strong" | "ai";
 
+export type OutputFormat = "webp" | "png";
+
 export type ProcessOptions = {
   file: File;
   filename: string;
@@ -9,6 +11,7 @@ export type ProcessOptions = {
   level: EnhancementLevel;
   sharpenText: boolean;
   removeBackground: boolean;
+  format: OutputFormat;
 };
 
 export type ProcessResult = {
@@ -69,6 +72,7 @@ export async function processImage(
   formData.append("height", String(options.height));
   formData.append("enhance", String(options.enhance));
   formData.append("enhancement_level", options.level);
+  formData.append("output_format", options.format);
 
   if (options.enhance && options.level === "ai" && options.sharpenText) {
     formData.append("sharpen_text", "true");

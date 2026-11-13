@@ -99,8 +99,9 @@ class DesktopApi:
         # A tuple of paths on some systems, a single path on others
         path = Path(chosen if isinstance(chosen, str) else chosen[0])
 
+        # The format the interface asked for, e.g. .png
         if not path.suffix:
-            path = path.with_suffix(".webp")
+            path = path.with_suffix(Path(filename).suffix or ".webp")
 
         write_image(path, data)
         self._folder = path.parent

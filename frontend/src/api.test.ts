@@ -15,6 +15,7 @@ const options: ProcessOptions = {
   level: "ai",
   sharpenText: true,
   removeBackground: false,
+  format: "webp",
 };
 
 function mockFetch(response: Response) {
@@ -44,6 +45,16 @@ describe("processImage", () => {
     expect(body.get("enhance")).toBe("true");
     expect(body.get("enhancement_level")).toBe("ai");
     expect(body.get("sharpen_text")).toBe("true");
+    expect(body.get("output_format")).toBe("webp");
+  });
+
+  it("asks for PNG when chosen", async () => {
+    const fetchMock = mockFetch(new Response("png"));
+
+    await processImage({ ...options, format: "png" });
+
+    const body = fetchMock.mock.calls[0][1].body as FormData;
+    expect(body.get("output_format")).toBe("png");
   });
 
   it("sends sharpen_text only for AI enhancement", async () => {

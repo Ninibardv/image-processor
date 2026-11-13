@@ -20,6 +20,11 @@ declare global {
 
 const CHUNK_SIZE = 0x8000;
 
+const FILE_TYPES: Record<string, { description: string; type: string }> = {
+  ".png": { description: "PNG image", type: "image/png" },
+  ".webp": { description: "WebP image", type: "image/webp" },
+};
+
 export function toBase64(bytes: Uint8Array): string {
   let binary = "";
 
@@ -43,11 +48,17 @@ export async function chooseSaveLocation(
     return undefined;
   }
 
+  const extension = filename.slice(filename.lastIndexOf(".")).toLowerCase();
+  const fileType = FILE_TYPES[extension] ?? FILE_TYPES[".webp"];
+
   try {
     return await browser.showSaveFilePicker({
       suggestedName: filename,
       types: [
-        { description: "WebP image", accept: { "image/webp": [".webp"] } },
+        {
+          description: fileType.description,
+          accept: { [fileType.type]: [extension in FILE_TYPES ? extension : ".webp"] },
+        },
       ],
     });
   } catch (error) {
