@@ -29,10 +29,11 @@ if [ "$missing" = 1 ]; then
   exit 1
 fi
 
-# First start, Real-ESRGAN still missing, or new packages since the last
-# run: install what's needed
+# First start, Real-ESRGAN or the background model still missing, or new
+# packages since the last run: install what's needed
 if [ ! -d node_modules ] || [ ! -d ../backend/.venv ] \
   || [ ! -d ../backend/tools/realesrgan ] \
+  || [ ! -f ../backend/tools/background/isnet-general-use.onnx ] \
   || [ package-lock.json -nt node_modules/.package-lock.json ]; then
   if ! npm run setup; then
     echo "Setup failed, see the messages above."

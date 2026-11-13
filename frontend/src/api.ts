@@ -8,6 +8,7 @@ export type ProcessOptions = {
   enhance: boolean;
   level: EnhancementLevel;
   sharpenText: boolean;
+  removeBackground: boolean;
 };
 
 export type ProcessResult = {
@@ -18,6 +19,7 @@ export type ProcessResult = {
 export type ServerStatus = {
   realesrgan: boolean;
   sharpenText: boolean;
+  removeBackground: boolean;
 };
 
 export const SERVER_DOWN =
@@ -52,6 +54,7 @@ export async function fetchStatus(): Promise<ServerStatus> {
   return {
     realesrgan: data.realesrgan === true,
     sharpenText: data.sharpen_text === true,
+    removeBackground: data.remove_background === true,
   };
 }
 
@@ -69,6 +72,10 @@ export async function processImage(
 
   if (options.enhance && options.level === "ai" && options.sharpenText) {
     formData.append("sharpen_text", "true");
+  }
+
+  if (options.removeBackground) {
+    formData.append("remove_background", "true");
   }
 
   const response = await request("/process", {

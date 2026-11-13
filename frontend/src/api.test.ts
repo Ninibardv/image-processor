@@ -14,6 +14,7 @@ const options: ProcessOptions = {
   enhance: true,
   level: "ai",
   sharpenText: true,
+  removeBackground: false,
 };
 
 function mockFetch(response: Response) {
@@ -52,6 +53,20 @@ describe("processImage", () => {
 
     const body = fetchMock.mock.calls[0][1].body as FormData;
     expect(body.has("sharpen_text")).toBe(false);
+  });
+
+  it("sends remove_background only when asked", async () => {
+    const fetchMock = vi.fn(async () => new Response("webp"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await processImage(options);
+    await processImage({ ...options, removeBackground: true });
+
+    const [plain, cutout] = fetchMock.mock.calls.map(
+      (call) => (call as unknown as [string, RequestInit])[1].body as FormData
+    );
+    expect(plain.has("remove_background")).toBe(false);
+    expect(cutout.get("remove_background")).toBe("true");
   });
 
   it("returns the image and the engine that made it", async () => {
@@ -105,12 +120,17 @@ describe("unreachable server", () => {
 describe("fetchStatus", () => {
   it("reads which engines are installed", async () => {
     const fetchMock = mockFetch(
-      Response.json({ realesrgan: true, sharpen_text: false })
+      Response.json({
+        realesrgan: true,
+        sharpen_text: false,
+        remove_background: true,
+      })
     );
 
     expect(await fetchStatus()).toEqual({
       realesrgan: true,
       sharpenText: false,
+      removeBackground: true,
     });
     expect(fetchMock.mock.calls[0][0]).toBe("/api/status");
   });

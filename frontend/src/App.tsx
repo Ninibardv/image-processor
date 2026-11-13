@@ -8,7 +8,7 @@ import {
 } from "./api";
 import { describeEngine } from "./engine";
 import { parseDimension, pastedFile, suggestFilename } from "./files";
-import { saveImage } from "./save";
+import { chooseSaveLocation, saveImage } from "./save";
 import "./App.css";
 
 const DEFAULT_WIDTH = 800;
@@ -38,6 +38,7 @@ function App() {
   const [level, setLevel] = useState<EnhancementLevel>("balanced");
 
   const [sharpenText, setSharpenText] = useState(true);
+  const [removeBackground, setRemoveBackground] = useState(false);
   const previewUrl = useRef("");
   const suggestedName = useRef("");
   const [dragging, setDragging] = useState(false);
@@ -89,6 +90,9 @@ function App() {
   const widthPx = parseDimension(width);
   const heightPx = parseDimension(height);
   const validDimensions = widthPx !== null && heightPx !== null;
+
+  const backgroundInstalled = status?.removeBackground !== false;
+  const transparent = removeBackground && backgroundInstalled;
 
   function showFile(next: File | null) {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
@@ -166,6 +170,13 @@ function App() {
   async function generateImage() {
     if (!file || !validName || widthPx === null || heightPx === null || loading) return;
 
+    const outputName = `${cleanName}.webp`;
+
+    // First, while the click still counts: browsers only allow their
+    // Save dialog right after one
+    const target = await chooseSaveLocation(outputName);
+    if (target === null) return;
+
     setElapsed(0);
     setLoading(true);
     setError("");
@@ -180,12 +191,13 @@ function App() {
         enhance,
         level,
         sharpenText,
+        removeBackground: transparent,
       });
       setEngine(usedEngine);
       // Processing is done; the timer shouldn't run while the Save dialog is open
       setLoading(false);
 
-      await saveImage(image, `${cleanName}.webp`);
+      await saveImage(image, outputName, target);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unexpected error."
@@ -263,7 +275,7 @@ function App() {
           <small>
             {cleanName
               ? `Final file: ${cleanName}.webp`
-              : "Choose a name for the downloaded file"}
+              : "Choose a name for the saved file"}
           </small>
 
           {filename.trim() && !validName && (
@@ -328,6 +340,37 @@ function App() {
           {!validDimensions && (
             <p className="validation">
               Enter whole numbers between 200 and 3000.
+            </p>
+          )}
+        </section>
+
+        {/* Background */}
+        <section className="background-option">
+          <div className="enhancement-heading">
+            <div>
+              <h3>Remove Background</h3>
+              <p>Cut out the product and save it transparent</p>
+            </div>
+
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={transparent}
+                disabled={!backgroundInstalled}
+                onChange={(event) =>
+                  setRemoveBackground(event.target.checked)
+                }
+                aria-label="Remove background"
+              />
+              <span className="switch-slider" />
+            </label>
+          </div>
+
+          {!backgroundInstalled && (
+            <p className="ai-warning" role="status">
+              Background removal isn't installed. To install it, start
+              Image Studio with its launcher while online, or run npm run
+              setup.
             </p>
           )}
         </section>
@@ -424,7 +467,9 @@ function App() {
               ? `${widthPx} × ${heightPx} px`
               : "Invalid dimensions"}
           </span>
-          <span>White background</span>
+          <span>
+            {transparent ? "Transparent background" : "White background"}
+          </span>
           <span>WebP</span>
         </div>
 
@@ -438,7 +483,7 @@ function App() {
         >
           {loading
             ? `Processing image... ${elapsed}s`
-            : "Generate & Download ↓"}
+            : "Generate & Save ↓"}
         </button>
 
         {engine && !loading && (

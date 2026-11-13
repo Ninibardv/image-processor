@@ -16,6 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from PIL import (
     Image,
+    ImageChops,
     ImageOps,
     ImageEnhance,
     ImageFilter,
@@ -68,8 +69,24 @@ TEXT_MODEL_PATH = (
 TEXT_DETECT_SIDE = 1920
 TEXT_MIN_CONFIDENCE = 0.6
 
+# IS-Net cut-out model (rembg's isnet-general-use), downloaded by
+# npm run setup: at 179 MB it is too big for git
+BACKGROUND_MODEL_PATH = (
+    Path(__file__).resolve().parent
+    / "tools"
+    / "background"
+    / "isnet-general-use.onnx"
+)
+BACKGROUND_MODEL_SIDE = 1024
+# Asked for by name: OpenCV versions differ in which of the model's
+# many outputs a plain forward() returns
+BACKGROUND_MODEL_OUTPUT = "output_image"
+# Mask values at or below this count as background when cropping
+BACKGROUND_CROP_THRESHOLD = 8
+
 _ai_model = None
 _text_model = None
+_background_model = None
 _ai_lock = Lock()
 
 ENHANCEMENT_LEVELS = {
@@ -276,6 +293,88 @@ def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
     ), True
 
 
+def background_available():
+    return BACKGROUND_MODEL_PATH.is_file()
+
+
+def background_mask(image: Image.Image):
+    """How much of each pixel is product, as a mask the size of image."""
+    global _background_model
+
+    rgb = np.asarray(image.convert("RGB"), dtype=np.float32) / 255
+    side = BACKGROUND_MODEL_SIDE
+    blob = cv2.resize(rgb, (side, side), interpolation=cv2.INTER_AREA)
+
+    # IS-Net expects values centred on 0
+    blob = (blob - 0.5).transpose(2, 0, 1)[np.newaxis]
+
+    with _ai_lock:
+        if _background_model is None:
+            _background_model = cv2.dnn.readNetFromONNX(
+                str(BACKGROUND_MODEL_PATH)
+            )
+
+        _background_model.setInput(blob)
+        prediction = _background_model.forward(
+            BACKGROUND_MODEL_OUTPUT
+        )[0, 0]
+
+    low, high = float(prediction.min()), float(prediction.max())
+    prediction = (prediction - low) / max(high - low, 1e-6)
+    prediction = cv2.resize(
+        prediction,
+        image.size,
+        interpolation=cv2.INTER_LINEAR,
+    )
+
+    return Image.fromarray(
+        np.clip(prediction * 255 + 0.5, 0, 255).astype(np.uint8)
+    )
+
+
+def cut_out(image: Image.Image):
+    """Mask for image's product, also keeping any existing transparency,
+    and the typical colour of the background it removes."""
+    alpha = image.getchannel("A")
+
+    # The model was trained on opaque photos
+    flat = Image.new("RGB", image.size, BACKGROUND_COLOR)
+    flat.paste(image, (0, 0), alpha)
+
+    mask = ImageChops.darker(background_mask(flat), alpha)
+    background = (
+        np.asarray(mask) <= BACKGROUND_CROP_THRESHOLD
+    )
+    color = (
+        np.median(np.asarray(flat)[background], axis=0)
+        if background.any()
+        else None
+    )
+
+    return mask, color
+
+
+def remove_fringe(image: Image.Image, color):
+    """Take the old background colour out of the soft edges, which
+    would otherwise show as a light or dark rim."""
+    data = np.asarray(image, dtype=np.float32).copy()
+    alpha = data[..., 3:] / 255
+    edge = (alpha > 0.02) & (alpha < 1)
+
+    # Each edge pixel is product * alpha + background * (1 - alpha)
+    product = (
+        data[..., :3] - (1 - alpha) * color
+    ) / np.maximum(alpha, 1e-3)
+
+    data[..., :3] = np.where(
+        edge,
+        np.clip(product, 0, 255),
+        data[..., :3],
+    )
+
+    return Image.fromarray(data.round().astype(np.uint8), "RGBA")
+
+
 def ai_upscale(image: Image.Image, sharpen_text=False):
     image = image.convert("RGBA")
 
@@ -334,6 +433,7 @@ def status():
             TEXT_MODEL_PATH.is_file()
             and realesrgan_available(REALESRGAN_LINE_MODEL)
         ),
+        "remove_background": background_available(),
     }
 
 
@@ -346,6 +446,7 @@ async def process_image(
     enhance: bool = Form(True),
     enhancement_level: str = Form("balanced"),
     sharpen_text: bool = Form(False),
+    remove_background: bool = Form(False),
 ):
     name = filename.strip()
 
@@ -371,6 +472,15 @@ async def process_image(
         raise HTTPException(
             status_code=400,
             detail="Invalid enhancement level",
+        )
+
+    if remove_background and not background_available():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Background removal isn't installed. "
+                "Run npm run setup while online."
+            ),
         )
 
     headers = {
@@ -403,6 +513,19 @@ async def process_image(
                 original
             ).convert("RGBA")
 
+        # Find the product before enhancing, so the mask matches
+        # the original photo
+        cutout = None
+
+        if remove_background:
+            try:
+                cutout, background = await run_in_threadpool(cut_out, image)
+            except cv2.error as error:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Background removal failed: {error}",
+                )
+
         # Enhance image
         if enhance:
             if enhancement_level == "ai":
@@ -424,6 +547,31 @@ async def process_image(
                     enhancement_level,
                 )
 
+        if cutout is not None:
+            # AI Enhance changes the size, so scale the mask to match
+            image.putalpha(
+                cutout.resize(image.size, Image.Resampling.LANCZOS)
+            )
+
+            # Fit the product itself, not the empty space around it
+            box = image.getchannel("A").point(
+                lambda value: 255 if value > BACKGROUND_CROP_THRESHOLD else 0
+            ).getbbox()
+
+            if box is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "No product found to cut out. Turn off "
+                        "Remove background and try again."
+                    ),
+                )
+
+            image = image.crop(box)
+
+            if background is not None:
+                image = remove_fringe(image, background)
+
         # Resize to selected output dimensions
         product_size = (
             int(width * 0.90),
@@ -435,21 +583,27 @@ async def process_image(
             Image.Resampling.LANCZOS,
         )
 
-        # Create pure white background
-        canvas = Image.new(
-            "RGB",
-            (width, height),
-            BACKGROUND_COLOR,
-        )
-
         x = (width - image.width) // 2
         y = (height - image.height) // 2
 
-        canvas.paste(
-            image,
-            (x, y),
-            image.getchannel("A"),
-        )
+        if cutout is not None:
+            # Transparent background. A plain paste copies the alpha
+            # channel; pasting with a mask would apply it twice
+            canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            canvas.paste(image, (x, y))
+        else:
+            # Create pure white background
+            canvas = Image.new(
+                "RGB",
+                (width, height),
+                BACKGROUND_COLOR,
+            )
+
+            canvas.paste(
+                image,
+                (x, y),
+                image.getchannel("A"),
+            )
 
         # Export as WebP
         output = BytesIO()

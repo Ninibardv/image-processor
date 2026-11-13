@@ -3,9 +3,18 @@ type DesktopApi = {
   save_image(filename: string, data: string): Promise<boolean>;
 };
 
+type SaveFilePickerOptions = {
+  suggestedName?: string;
+  types?: { description: string; accept: Record<string, string[]> }[];
+};
+
 declare global {
   interface Window {
     pywebview?: { api: DesktopApi };
+    // File System Access API: Chrome and Edge, over https or localhost
+    showSaveFilePicker?: (
+      options?: SaveFilePickerOptions
+    ) => Promise<FileSystemFileHandle>;
   }
 }
 
@@ -21,17 +30,57 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-// Native Save dialog in the desktop app, a download in a browser.
-// Resolves false when the user cancels the dialog
+// Browsers only show their Save dialog straight after a click, so ask
+// before processing. Resolves to the chosen file, null when the user
+// cancels, or undefined when the browser can't ask (it downloads
+// instead). The desktop app asks after processing, in saveImage
+export async function chooseSaveLocation(
+  filename: string
+): Promise<FileSystemFileHandle | null | undefined> {
+  const browser = globalThis.window;
+
+  if (browser?.pywebview?.api || !browser?.showSaveFilePicker) {
+    return undefined;
+  }
+
+  try {
+    return await browser.showSaveFilePicker({
+      suggestedName: filename,
+      types: [
+        { description: "WebP image", accept: { "image/webp": [".webp"] } },
+      ],
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return null;
+    }
+
+    // e.g. blocked by the browser: download instead
+    return undefined;
+  }
+}
+
+// Native Save dialog in the desktop app; in a browser, the file chosen
+// with chooseSaveLocation, else a download. Resolves false when the
+// user cancels the dialog
 export async function saveImage(
   image: Blob,
-  filename: string
+  filename: string,
+  target?: FileSystemFileHandle
 ): Promise<boolean> {
   const desktop = globalThis.window?.pywebview?.api;
 
   if (desktop) {
     const bytes = new Uint8Array(await image.arrayBuffer());
     return desktop.save_image(filename, toBase64(bytes));
+  }
+
+  if (target) {
+    const file = await target.createWritable();
+    await file.write(image);
+    await file.close();
+
+    return true;
   }
 
   const url = URL.createObjectURL(image);

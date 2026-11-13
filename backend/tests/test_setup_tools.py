@@ -188,6 +188,80 @@ def test_extract_makes_program_executable(tmp_path):
     assert os.access(tmp_path / "out" / "realesrgan-ncnn-vulkan", os.X_OK)
 
 
+@pytest.fixture
+def model_download(tmp_path, monkeypatch):
+    """A fake background model behind a fake download."""
+    content = b"fake onnx model"
+    target = tmp_path / "background" / "isnet-general-use.onnx"
+
+    monkeypatch.setattr(setup_tools, "BACKGROUND_MODEL_PATH", target)
+    monkeypatch.setattr(
+        setup_tools,
+        "BACKGROUND_MODEL_HASH",
+        hashlib.sha256(content).hexdigest(),
+    )
+    monkeypatch.setattr(
+        setup_tools,
+        "download",
+        lambda url, path: path.write_bytes(content),
+    )
+
+    return target
+
+
+def test_installs_the_background_model(model_download):
+    setup_tools.install_background_model()
+
+    assert model_download.read_bytes() == b"fake onnx model"
+    # The download's staging folder is cleaned up
+    assert files_in(model_download.parent) == [model_download.name]
+
+
+def test_damaged_background_model_is_not_installed(
+    model_download, monkeypatch, capsys
+):
+    monkeypatch.setattr(setup_tools, "BACKGROUND_MODEL_HASH", "0" * 64)
+
+    setup_tools.install_background_model()
+
+    assert not model_download.exists()
+    assert files_in(model_download.parent) == []
+    assert "checksum mismatch" in capsys.readouterr().out
+
+
+def test_failed_background_model_download_installs_nothing(
+    model_download, monkeypatch, capsys
+):
+    def offline(url, path):
+        path.write_bytes(b"partial")
+        raise urllib.error.URLError("no network")
+
+    monkeypatch.setattr(setup_tools, "download", offline)
+
+    setup_tools.install_background_model()
+
+    assert not model_download.exists()
+    assert files_in(model_download.parent) == []
+    assert "download failed" in capsys.readouterr().out
+
+
+def test_installed_background_model_is_not_downloaded_again(
+    model_download, monkeypatch, capsys
+):
+    model_download.parent.mkdir(parents=True)
+    model_download.write_bytes(b"already here")
+    monkeypatch.setattr(
+        setup_tools,
+        "download",
+        lambda url, path: pytest.fail("downloaded again"),
+    )
+
+    setup_tools.install_background_model()
+
+    assert model_download.read_bytes() == b"already here"
+    assert "already installed" in capsys.readouterr().out
+
+
 def test_path_warning_only_for_non_english_windows_paths():
     assert setup_tools.path_warning(
         "C:\\Projects\\image-processor", "nt"

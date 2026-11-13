@@ -387,6 +387,37 @@ h1 {
   border-top: 1px solid #e6e6e2;
 }
 
+/* Background */
+
+.background-option {
+  margin-top: 30px;
+  padding-top: 24px;
+  border-top: 1px solid #eeeeeb;
+}
+
+.background-option h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.background-option p {
+  margin: 0;
+  color: #888;
+  font-size: 12px;
+}
+
+.background-option .ai-warning {
+  margin-top: 14px;
+  color: #7a5a12;
+  font-size: 11px;
+}
+
+.switch input:disabled + .switch-slider {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 /* Export */
 
 .settings {

@@ -57,6 +57,7 @@ def test_pyinstaller_bundles_interface_models_and_realesrgan():
     assert bundled("--add-data", "models")
     assert bundled("--add-data", "tools/realesrgan/models")
     assert bundled("--add-binary", "tools/realesrgan")
+    assert bundled("--add-data", "tools/background")
     assert ("--osx-bundle-identifier", "com.thedesignmall.imagestudio") in pairs
 
 
@@ -81,6 +82,16 @@ def test_missing_realesrgan_stops_the_build(monkeypatch):
 
     with pytest.raises(SystemExit, match="Real-ESRGAN"):
         build_installer.ensure_realesrgan()
+
+
+def test_missing_background_model_stops_the_build(monkeypatch, tmp_path):
+    monkeypatch.setattr(setup_tools, "install_background_model", lambda: None)
+    monkeypatch.setattr(
+        setup_tools, "BACKGROUND_MODEL_PATH", tmp_path / "missing.onnx"
+    )
+
+    with pytest.raises(SystemExit, match="background removal model"):
+        build_installer.ensure_background_model()
 
 
 def test_icon_is_square_and_transparent_at_the_corners():

@@ -193,6 +193,7 @@ def test_selftest_passes(monkeypatch, tmp_path):
     # packaged self-test uses Real-ESRGAN
     monkeypatch.setattr(desktop.setup_tools, "is_installed", lambda: True)
     monkeypatch.setattr(backend, "realesrgan_available", lambda *args: False)
+    monkeypatch.setattr(backend, "background_available", lambda: True)
 
     assert desktop.selftest() == 0
 
@@ -212,6 +213,17 @@ def test_selftest_fails_without_the_text_model(monkeypatch, tmp_path, caplog):
 
     assert desktop.selftest() == 1
     assert "text model is not bundled" in caplog.text
+
+
+def test_selftest_fails_without_the_background_model(
+    monkeypatch, tmp_path, caplog
+):
+    monkeypatch.setattr(desktop, "frontend_dir", lambda: interface(tmp_path))
+    monkeypatch.setattr(desktop.setup_tools, "is_installed", lambda: True)
+    monkeypatch.setattr(backend, "background_available", lambda: False)
+
+    assert desktop.selftest() == 1
+    assert "background removal model is not bundled" in caplog.text
 
 
 def test_selftest_fails_without_the_interface(monkeypatch, tmp_path):
@@ -396,7 +408,14 @@ def non_english_models(monkeypatch, tmp_path):
     folder = tmp_path / "Користувач" / "models"
     monkeypatch.setattr(backend, "MODEL_PATH", folder / "FSRCNN_x2.pb")
     monkeypatch.setattr(backend, "TEXT_MODEL_PATH", folder / "text.onnx")
-    return backend.MODEL_PATH, backend.TEXT_MODEL_PATH
+    monkeypatch.setattr(
+        backend, "BACKGROUND_MODEL_PATH", folder / "background.onnx"
+    )
+    return (
+        backend.MODEL_PATH,
+        backend.TEXT_MODEL_PATH,
+        backend.BACKGROUND_MODEL_PATH,
+    )
 
 
 def test_non_english_model_paths_use_short_names(monkeypatch, tmp_path):
@@ -409,6 +428,10 @@ def test_non_english_model_paths_use_short_names(monkeypatch, tmp_path):
 
     assert backend.MODEL_PATH == tmp_path / "KORIST~1" / "models" / "FSRCNN_x2.pb"
     assert backend.TEXT_MODEL_PATH == tmp_path / "KORIST~1" / "models" / "text.onnx"
+    assert (
+        backend.BACKGROUND_MODEL_PATH
+        == tmp_path / "KORIST~1" / "models" / "background.onnx"
+    )
 
 
 @pytest.mark.parametrize("short", ["", "C:\\Users\\Користувач\\models\\x"])
@@ -419,7 +442,11 @@ def test_model_paths_are_kept_without_short_names(
 
     desktop.use_plain_model_paths("win32", lambda path: short)
 
-    assert (backend.MODEL_PATH, backend.TEXT_MODEL_PATH) == original
+    assert (
+        backend.MODEL_PATH,
+        backend.TEXT_MODEL_PATH,
+        backend.BACKGROUND_MODEL_PATH,
+    ) == original
     assert "may fail" in caplog.text
 
 
@@ -438,7 +465,11 @@ def test_model_paths_are_kept_outside_windows(monkeypatch, tmp_path):
 
     desktop.use_plain_model_paths("darwin", fail_if_called)
 
-    assert (backend.MODEL_PATH, backend.TEXT_MODEL_PATH) == original
+    assert (
+        backend.MODEL_PATH,
+        backend.TEXT_MODEL_PATH,
+        backend.BACKGROUND_MODEL_PATH,
+    ) == original
 
 
 def test_short_path_asks_windows_for_the_8_3_name(monkeypatch):

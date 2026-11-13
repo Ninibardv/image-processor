@@ -17,6 +17,8 @@ and Apple Silicon)
   to 10 MB).
 - **Output size:** 200 to 3000 px, default 800 × 1000. The product is
   centred on a white background.
+- **Remove Background:** cuts the product out with an AI model and saves it
+  on a transparent background instead of white.
 - **Enhancement levels:**
   - **Natural:** light correction.
   - **Balanced:** the recommended setting.
@@ -28,6 +30,9 @@ and Apple Silicon)
   cleanly during AI Enhance.
 - **File name:** the output name is filled in from the uploaded file, and the
   export is always a `.webp`.
+- **Save location:** the desktop app always asks where to save. In a
+  browser, Chrome and Edge ask too; other browsers download to the
+  downloads folder, unless their settings ask where to save each download.
 
 ## Two ways to use it
 
@@ -98,8 +103,9 @@ Then double-click the launcher in the project folder:
 - macOS: `Start Image Studio.command`
 - Windows: `Start Image Studio.bat`
 
-The first start installs everything (Python 3.13, the packages and
-Real-ESRGAN, about 150 MB), which takes a few minutes; later starts take
+The first start installs everything (Python 3.13, the packages,
+Real-ESRGAN and the background removal model, about 330 MB), which takes a
+few minutes; later starts take
 seconds. The app opens in your browser. Keep the launcher window open while
 you use the app, and close it to stop. After a `git pull`, the launcher
 installs any new packages automatically.
@@ -121,7 +127,7 @@ npm run dev
 ```
 
 `npm run setup` is needed the first time only; run it again to update the
-packages or to retry the Real-ESRGAN download. `npm run dev` starts the
+packages or to retry the Real-ESRGAN or background model download. `npm run dev` starts the
 backend (`[api]`) and the web app (`[web]`) together and opens the browser.
 Ctrl+C stops both.
 
@@ -188,13 +194,19 @@ details, plus a one-prompt instruction for building with Claude Code.
      xattr -dr com.apple.quarantine backend/tools/realesrgan
      ```
 
+- **The background model download failed or was blocked:** everything else
+  works; Remove background stays switched off. Start again while online, or
+  download
+  [`isnet-general-use.onnx`](https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx)
+  and put it in `backend/tools/background/`.
+
 ## Project structure
 
 ```
 backend/                    FastAPI image processing API (Python 3.13, uv)
   main.py                   image processing: enhancement, AI upscaling, export
   desktop.py                desktop app: local server + native window
-  setup_tools.py            downloads Real-ESRGAN for this system
+  setup_tools.py            downloads Real-ESRGAN and the background model
   models/                   FSRCNN upscaler and text detection models
   tests/                    pytest suite
 frontend/                   React + Vite interface
@@ -246,6 +258,9 @@ OpenCV allows.
   al., used through its ncnn/Vulkan release for AI upscaling.
 - [OpenCV](https://opencv.org): the FSRCNN super-resolution model and the
   PP-OCRv3 text detection model (from the OpenCV model zoo).
+- [IS-Net](https://github.com/xuebinqin/DIS) by Xuebin Qin et al. for
+  background removal, using the `isnet-general-use` model published by
+  [rembg](https://github.com/danielgatis/rembg).
 - [pywebview](https://pywebview.flowrl.com) for the desktop window and
   [PyInstaller](https://pyinstaller.org) and [Inno
   Setup](https://jrsoftware.org/isinfo.php) for packaging.
