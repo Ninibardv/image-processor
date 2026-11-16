@@ -163,6 +163,11 @@ FAINT_ALPHA = 6
 FRINGE_TOLERANCE = 32
 # How far (in pixels) remove_fringe looks for the solid product's colour
 FRINGE_REACH = 3
+# remove_fringe works out alpha from colour this many pixels in from the
+# cut-out's outline, where the product stands out from the backdrop by
+# at least REFINE_CONTRAST (colour distance)
+REFINE_BAND = 6
+REFINE_CONTRAST = 60
 
 _ai_model = None
 _text_model = None
@@ -626,33 +631,59 @@ def cut_out(image: Image.Image):
 
 
 def remove_fringe(image: Image.Image, color):
-    """Take the old background colour out of the soft edges, which
-    would otherwise show as a light or dark rim."""
+    """Clean the cut-out's edge against the plain backdrop it was
+    photographed on: background pixels the cut-out kept become
+    see-through, and the old background colour comes out of the soft
+    edge pixels, so neither a light nor a dark rim shows."""
     data = np.asarray(image, dtype=np.float32).copy()
-    alpha = data[..., 3:] / 255
-    edge = (alpha > 0.02) & (alpha < 1)
+    observed = data[..., :3]
+    alpha = data[..., 3] / 255
+    color = np.asarray(color, dtype=np.float32)
+
+    # The solid product's colour near each pixel, taken from a little
+    # inside its edge so that background pixels the cut-out kept along
+    # the outline don't count as product
+    reach = np.ones((2 * FRINGE_REACH + 1,) * 2, dtype=np.uint8)
+    inside = cv2.erode((alpha >= 0.95).astype(np.uint8), reach)
+    inside = inside.astype(np.float32)
+    weight = cv2.GaussianBlur(inside, (0, 0), 2 * FRINGE_REACH)
+    nearby = cv2.GaussianBlur(
+        observed * inside[..., None], (0, 0), 2 * FRINGE_REACH
+    ) / np.maximum(weight, 1e-6)[..., None]
+    has_nearby = weight > 0.02
+
+    # A small photo enlarged many times leaves the cut-out's outline a
+    # few pixels outside the product, keeping whitish background pixels
+    # nearly opaque: a white rim. Near the outline, how much of a pixel
+    # is product follows from its colour, between the backdrop and the
+    # product's colour next to it; the cut-out can only lose alpha there
+    band = np.ones((2 * REFINE_BAND + 1,) * 2, dtype=np.uint8)
+    outline = (alpha > 0) & (
+        cv2.erode((alpha >= 0.5).astype(np.uint8), band) == 0
+    )
+    towards = nearby - color
+    contrast = np.linalg.norm(towards, axis=-1)
+    coverage = np.clip(
+        ((observed - color) * towards).sum(axis=-1)
+        / np.maximum(contrast**2, 1e-6),
+        0,
+        1,
+    )
+    refine = outline & has_nearby & (contrast >= REFINE_CONTRAST)
+    alpha = np.where(refine, np.minimum(alpha, coverage), alpha)
 
     # Each edge pixel is product * alpha + background * (1 - alpha)
-    product = (
-        data[..., :3] - (1 - alpha) * color
-    ) / np.maximum(alpha, 1e-3)
-
-    observed = data[..., :3]
+    a = alpha[..., None]
+    edge = (a > 0.02) & (a < 1)
+    product = (observed - (1 - a) * color) / np.maximum(a, 1e-3)
 
     # Where the cut-out's alpha is a little too low, taking background
     # out overshoots past the product's own colour, to black on a dark
     # product: a dark outline once tighten_edges makes the edge solid.
     # So the result stays between the pixel as photographed and the
     # colour of the solid product right next to it
-    solid = (alpha[..., 0] >= 0.95).astype(np.float32)
-    weight = cv2.GaussianBlur(solid, (0, 0), FRINGE_REACH)
-    nearby = cv2.GaussianBlur(
-        observed * solid[..., None], (0, 0), FRINGE_REACH
-    ) / np.maximum(weight, 1e-6)[..., None]
-    has_nearby = (weight > 0.05)[..., None]
-
     product = np.where(
-        has_nearby,
+        has_nearby[..., None],
         np.clip(
             product,
             np.minimum(observed, nearby),
@@ -674,6 +705,7 @@ def remove_fringe(image: Image.Image, color):
         np.clip(product, 0, 255),
         observed,
     )
+    data[..., 3] = alpha * 255
 
     return Image.fromarray(data.round().astype(np.uint8), "RGBA")
 

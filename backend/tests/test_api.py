@@ -483,6 +483,24 @@ def test_remove_fringe_stops_at_the_products_own_colour():
     assert alpha == 128
 
 
+def test_remove_fringe_clears_a_white_rim_the_cut_out_kept():
+    # A small photo enlarged many times: the cut-out's edge sits a few
+    # pixels outside the product, so whitish background pixels are kept
+    # nearly opaque and show as a white rim around the product
+    row = [(40, 40, 40, 255)] * 20
+    row += [(210, 210, 210, 255), (235, 235, 235, 230), (250, 250, 250, 150)]
+    row += [(255, 255, 255, 0)] * 17
+    image = Image.new("RGBA", (len(row), 1))
+    image.putdata(row)
+
+    fixed = main.remove_fringe(image, np.array([255, 255, 255]))
+
+    assert fixed.getpixel((10, 0)) == (40, 40, 40, 255)
+    assert fixed.getpixel((20, 0))[3] < 90
+    assert fixed.getpixel((21, 0))[3] < 40
+    assert fixed.getpixel((22, 0))[3] < 20
+
+
 def box_photo():
     """A dark box with white lettering on a white backdrop."""
     photo = Image.new("RGB", (200, 200), "#ffffff")
