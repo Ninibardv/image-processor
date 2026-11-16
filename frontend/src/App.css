@@ -260,7 +260,7 @@ h1 {
   height: 44px;
   padding: 3px;
   gap: 3px;
-  background: #ecece8;
+  background: #f1f1ee;
   border-radius: 9px;
 }
 
@@ -329,7 +329,7 @@ h1 {
   position: absolute;
   inset: 0;
   border-radius: 24px;
-  background: #d7d7d2;
+  background: #e2e2de;
   cursor: pointer;
   transition: 0.2s;
 }
@@ -347,7 +347,7 @@ h1 {
 }
 
 .switch input:checked + .switch-slider {
-  background: #202321;
+  background: #7b2d3b;
 }
 
 .switch input:checked + .switch-slider::before {
@@ -535,7 +535,8 @@ h1 {
 }
 
 .generate:disabled {
-  opacity: 0.4;
+  background: #e6e6e2;
+  color: #8f8f8a;
   cursor: not-allowed;
 }
 
