@@ -24,8 +24,10 @@ and Apple Silicon)
   - **Balanced:** the recommended setting.
   - **Strong:** extra sharpness.
   - **AI Enhance:** 4× upscaling with Real-ESRGAN before export, for the
-    sharpest detail. Where Real-ESRGAN can't run, it falls back to a basic
-    2× upscaler, and the app says which one made the image.
+    sharpest detail. Where Real-ESRGAN can't run (no graphics card, as on
+    Vercel), it uses Real-ESRGAN's light 4× model on the processor, a few
+    seconds per photo and close in quality; the basic 2× upscaler is the
+    last resort. The app says which one made the image.
 - **Sharpen Text & Logos:** finds lettering automatically and redraws it
   cleanly during AI Enhance.
 - **File name and format:** the output name is filled in from the uploaded
@@ -139,7 +141,7 @@ with two services: `frontend` (the Vite build) at `/`, and `backend` (the
 FastAPI app) at `/api`. Vercel passes the full path (`/api/process`) on,
 so the backend answers both with and without the `/api` prefix. The backend's build runs `setup_tools.py`,
 which downloads the background removal model; Real-ESRGAN has no Linux
-build and needs a GPU, so AI Enhance online uses the basic upscaler.
+build and needs a GPU, so AI Enhance online uses the light 4× model.
 
 - Vercel accepts uploads up to 4.5 MB. The web app re-encodes bigger photos
   in the browser (WebP, quality 95, smaller only when that isn't enough)
@@ -198,7 +200,7 @@ details, plus a one-prompt instruction for building with Claude Code.
 - **macOS 12 or older** isn't supported: the OpenCV version this project
   uses needs macOS 13.
 - **The Real-ESRGAN download failed or was blocked:** the app still works,
-  with the basic upscaler. Start again while online, or install it by hand.
+  with the light 4× model. Start again while online, or install it by hand.
   1. Download `realesrgan-ncnn-vulkan-20220424-macos.zip` or
      `realesrgan-ncnn-vulkan-20220424-windows.zip` from the
      [Real-ESRGAN v0.2.5.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0).
@@ -224,7 +226,7 @@ backend/                    FastAPI image processing API (Python 3.13, uv)
   main.py                   image processing: enhancement, AI upscaling, export
   desktop.py                desktop app: local server + native window
   setup_tools.py            downloads Real-ESRGAN and the background model
-  models/                   FSRCNN upscaler and text detection models
+  models/                   light 4× AI model, FSRCNN upscaler, text detection
   tests/                    pytest suite
 frontend/                   React + Vite interface
 installer/                  installer build script, Windows recipe, INSTALL.txt
@@ -273,7 +275,8 @@ OpenCV allows.
 ## Credits
 
 - [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao Wang et
-  al., used through its ncnn/Vulkan release for AI upscaling.
+  al., used through its ncnn/Vulkan release for AI upscaling, and its
+  `realesr-general-x4v3` model (converted to ONNX) as the light 4× model.
 - [OpenCV](https://opencv.org): the FSRCNN super-resolution model and the
   PP-OCRv3 text detection model (from the OpenCV model zoo).
 - [IS-Net](https://github.com/xuebinqin/DIS) by Xuebin Qin et al. for

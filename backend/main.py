@@ -76,6 +76,22 @@ MODEL_PATH = (
     / "FSRCNN_x2.pb"
 )
 
+# Real-ESRGAN's light general model (realesr-general-x4v3) as ONNX. It
+# runs on the processor in seconds, so AI Enhance stays 4× where the
+# full Real-ESRGAN can't run: on Vercel, which has no graphics card, or
+# on a computer without a Vulkan driver
+LIGHT_MODEL_PATH = (
+    Path(__file__).resolve().parent
+    / "models"
+    / "realesr-general-x4v3.onnx"
+)
+LIGHT_SCALE = 4
+# Big photos go through in tiles: a whole 1224 px photo would need
+# gigabytes of memory. Each tile sees this many extra pixels around it,
+# so the seams don't show
+LIGHT_TILE = 256
+LIGHT_TILE_PAD = 24
+
 REALESRGAN_DIR = (
     Path(__file__).resolve().parent
     / "tools"
@@ -150,6 +166,7 @@ FRINGE_REACH = 3
 
 _ai_model = None
 _text_model = None
+_light_model = None
 _background_model = None
 _ai_lock = Lock()
 
@@ -192,6 +209,58 @@ def standard_enhance(image: Image.Image, level: str):
     )
 
     return image
+
+
+def light_available():
+    return LIGHT_MODEL_PATH.is_file()
+
+
+def get_light_model():
+    global _light_model
+
+    if _light_model is None:
+        _light_model = cv2.dnn.readNetFromONNX(str(LIGHT_MODEL_PATH))
+
+    return _light_model
+
+
+def light_upscale(image: Image.Image):
+    """Enlarge 4× with the light model, tile by tile."""
+    rgb = np.asarray(image.convert("RGB"), dtype=np.float32) / 255
+    height, width = rgb.shape[:2]
+    scale = LIGHT_SCALE
+    result = np.empty((height * scale, width * scale, 3), np.float32)
+
+    with _ai_lock:
+        net = get_light_model()
+
+        for top in range(0, height, LIGHT_TILE):
+            for left in range(0, width, LIGHT_TILE):
+                bottom = min(height, top + LIGHT_TILE)
+                right = min(width, left + LIGHT_TILE)
+                # The tile plus the padding around it, within the photo
+                y0 = max(0, top - LIGHT_TILE_PAD)
+                x0 = max(0, left - LIGHT_TILE_PAD)
+                y1 = min(height, bottom + LIGHT_TILE_PAD)
+                x1 = min(width, right + LIGHT_TILE_PAD)
+
+                net.setInput(rgb[y0:y1, x0:x1].transpose(2, 0, 1)[None])
+                tile = net.forward()[0].transpose(1, 2, 0)
+
+                # Keep only the tile itself, not its padding
+                y = (top - y0) * scale
+                x = (left - x0) * scale
+                result[
+                    top * scale:bottom * scale,
+                    left * scale:right * scale,
+                ] = tile[
+                    y:y + (bottom - top) * scale,
+                    x:x + (right - left) * scale,
+                ]
+
+    return Image.fromarray(
+        (np.clip(result, 0, 1) * 255 + 0.5).astype(np.uint8)
+    )
 
 
 def get_ai_model():
@@ -657,20 +726,27 @@ def ai_upscale(image: Image.Image, sharpen_text=False):
     original.paste(image, (0, 0), image.getchannel("A"))
 
     result = None
+    engine = None
 
     if realesrgan_available():
         try:
             result = realesrgan_upscale(original)
+            engine = "realesrgan"
         except RuntimeError as error:
-            # e.g. no Vulkan graphics driver: use the built-in model
-            logger.warning("Real-ESRGAN failed, using FSRCNN: %s", error)
+            # e.g. no Vulkan graphics driver: use a built-in model
+            logger.warning("Real-ESRGAN failed: %s", error)
+
+    if result is None and light_available():
+        try:
+            result = light_upscale(original)
+            engine = "light"
+        except cv2.error as error:
+            logger.warning("The light model failed, using FSRCNN: %s", error)
 
     if result is None:
         engine = "fsrcnn"
         result = fsrcnn_upscale(original)
-    else:
-        engine = "realesrgan"
-
+    elif engine == "realesrgan":
         if (
             sharpen_text
             and TEXT_MODEL_PATH.is_file()
@@ -694,6 +770,7 @@ def status():
             and realesrgan_available(REALESRGAN_LINE_MODEL)
         ),
         "remove_background": background_available(),
+        "ai_light": light_available(),
         "max_upload_bytes": MAX_UPLOAD_BYTES,
     }
 

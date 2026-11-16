@@ -75,7 +75,7 @@ def test_process_rejects_invalid_filename():
     assert response.json()["detail"] == "გამოიყენე ლათინური ასოები, ციფრები, - ან _"
 
 
-def test_ai_falls_back_to_fsrcnn_when_realesrgan_fails(monkeypatch):
+def test_ai_falls_back_to_the_light_model_when_realesrgan_fails(monkeypatch):
     def broken(*args, **kwargs):
         raise RuntimeError("Real-ESRGAN could not process the image")
 
@@ -85,16 +85,51 @@ def test_ai_falls_back_to_fsrcnn_when_realesrgan_fails(monkeypatch):
     response = process(enhancement_level="ai")
 
     assert response.status_code == 200
-    assert response.headers["x-ai-engine"] == "fsrcnn"
+    assert response.headers["x-ai-engine"] == "light"
 
 
-def test_ai_uses_fsrcnn_when_realesrgan_is_missing(monkeypatch):
+def test_ai_uses_the_light_model_when_realesrgan_is_missing(monkeypatch):
+    # As on Vercel: no graphics card, no Real-ESRGAN
     monkeypatch.setattr(main, "realesrgan_available", lambda *args: False)
 
     response = process(enhancement_level="ai")
 
     assert response.status_code == 200
+    assert response.headers["x-ai-engine"] == "light"
+
+
+def test_ai_uses_fsrcnn_when_the_light_model_is_missing_too(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: False)
+    monkeypatch.setattr(main, "LIGHT_MODEL_PATH", tmp_path / "missing.onnx")
+
+    response = process(enhancement_level="ai")
+
+    assert response.status_code == 200
     assert response.headers["x-ai-engine"] == "fsrcnn"
+
+
+def test_light_upscale_enlarges_four_times():
+    result = main.light_upscale(Image.new("RGB", (40, 30), "#c33"))
+
+    assert result.size == (160, 120)
+    assert result.mode == "RGB"
+
+
+def test_light_upscale_tiles_match_a_single_pass(monkeypatch):
+    # Big photos go through in tiles to keep memory low; the seams must
+    # not show
+    rng = np.random.default_rng(1)
+    pattern = rng.integers(0, 256, (24, 24, 3), dtype=np.uint8)
+    image = Image.fromarray(pattern).resize((150, 90), Image.Resampling.BICUBIC)
+
+    whole = np.asarray(main.light_upscale(image), dtype=np.int16)
+    monkeypatch.setattr(main, "LIGHT_TILE", 48)
+    tiled = np.asarray(main.light_upscale(image), dtype=np.int16)
+
+    assert tiled.shape == whole.shape
+    assert np.abs(tiled - whole).max() <= 3
 
 
 def test_ai_end_to_end():
@@ -105,6 +140,7 @@ def test_ai_end_to_end():
     assert response.headers["x-ai-engine"] in {
         "realesrgan",
         "realesrgan+lettering",
+        "light",
         "fsrcnn",
     }
 
@@ -120,6 +156,7 @@ def test_status_when_realesrgan_is_installed(monkeypatch):
         "realesrgan": True,
         "sharpen_text": True,
         "remove_background": True,
+        "ai_light": True,
         "max_upload_bytes": None,
     }
 
@@ -132,6 +169,7 @@ def test_status_when_realesrgan_is_missing(monkeypatch):
         "realesrgan": False,
         "sharpen_text": False,
         "remove_background": False,
+        "ai_light": True,
         "max_upload_bytes": None,
     }
 
@@ -342,7 +380,7 @@ def test_remove_background_with_ai_enhance(monkeypatch):
     response = process(enhancement_level="ai", remove_background="true")
 
     assert response.status_code == 200
-    assert response.headers["x-ai-engine"] == "fsrcnn"
+    assert response.headers["x-ai-engine"] == "light"
 
     with Image.open(BytesIO(response.content)) as result:
         assert result.mode == "RGBA"

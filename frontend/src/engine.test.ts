@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { describeEngine } from "./engine";
 
 describe("describeEngine", () => {
+  it("names the light model", () => {
+    expect(describeEngine("light")).toContain("მსუბუქი");
+  });
+
   it("names Real-ESRGAN", () => {
     expect(describeEngine("realesrgan")).toBe(
       "გაუმჯობესდა Real-ESRGAN-ით (AI 4×)."

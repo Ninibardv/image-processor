@@ -198,7 +198,12 @@ def use_plain_model_paths(platform=sys.platform, shorten=short_path):
     if platform != "win32":
         return
 
-    for name in ("MODEL_PATH", "TEXT_MODEL_PATH", "BACKGROUND_MODEL_PATH"):
+    for name in (
+        "MODEL_PATH",
+        "TEXT_MODEL_PATH",
+        "BACKGROUND_MODEL_PATH",
+        "LIGHT_MODEL_PATH",
+    ):
         path = getattr(backend, name)
 
         if str(path).isascii():
