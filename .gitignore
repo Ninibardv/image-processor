@@ -33,3 +33,6 @@ enhanced-*.png
 
 # Vercel CLI (vercel dev, vercel link)
 .vercel/
+
+# Brainstorming mockups
+.superpowers/
