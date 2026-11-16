@@ -118,8 +118,8 @@ TEXT_MODEL_PATH = (
 TEXT_DETECT_SIDE = 1920
 TEXT_MIN_CONFIDENCE = 0.6
 # Text shorter than this in the original photo (px) is too small for the
-# AI to redraw: it invents letter shapes. It is enlarged from the
-# original instead, which keeps the letters right
+# line model, which invents letter shapes there; it keeps Real-ESRGAN's
+# own result
 SMALL_TEXT_HEIGHT = 12
 
 # IS-Net cut-out model (rembg's isnet-general-use), downloaded by
@@ -410,52 +410,37 @@ def text_mask(size, boxes):
 
 
 def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
-    """Redraw large detected text with the line-art model, and enlarge
-    small text from the original, where the AI would invent letters."""
-    boxes = detect_text(enhanced)
+    """Redraw large detected text with the line-art model. Returns the
+    image and whether any text was redrawn.
 
-    if not boxes:
+    Small text keeps Real-ESRGAN's own result: on product photos it was
+    the clearest. The line model invents characters at that size (PH0x60
+    became PH0:60), and enlarging the original instead left the text
+    blurry with a dark halo."""
+    boxes = detect_text(enhanced)
+    scale = enhanced.width / original.width
+    large = [
+        box
+        for box in boxes
+        if min(cv2.minAreaRect(box)[1]) / scale >= SMALL_TEXT_HEIGHT
+    ]
+
+    if not large:
         return enhanced, False
 
-    scale = enhanced.width / original.width
-    large, small = [], []
+    lettering = realesrgan_upscale(original, REALESRGAN_LINE_MODEL)
 
-    for box in boxes:
-        height = min(cv2.minAreaRect(box)[1]) / scale
-        (small if height < SMALL_TEXT_HEIGHT else large).append(box)
-
-    if large:
-        lettering = realesrgan_upscale(original, REALESRGAN_LINE_MODEL)
-
-        if lettering.size != enhanced.size:
-            lettering = lettering.resize(
-                enhanced.size,
-                Image.Resampling.LANCZOS,
-            )
-
-        enhanced = Image.composite(
-            lettering,
-            enhanced,
-            text_mask(enhanced.size, large),
-        )
-
-    if small:
-        faithful = original.resize(
+    if lettering.size != enhanced.size:
+        lettering = lettering.resize(
             enhanced.size,
             Image.Resampling.LANCZOS,
-        ).filter(
-            ImageFilter.UnsharpMask(
-                radius=max(1.0, scale * 0.6),
-                percent=120,
-                threshold=2,
-            )
         )
 
-        enhanced = Image.composite(
-            faithful,
-            enhanced,
-            text_mask(enhanced.size, small),
-        )
+    enhanced = Image.composite(
+        lettering,
+        enhanced,
+        text_mask(enhanced.size, large),
+    )
 
     return enhanced, True
 

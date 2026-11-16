@@ -318,8 +318,11 @@ def test_ai_enhance_upscales_photos_that_must_be_enlarged(monkeypatch):
     assert seen == [(64, 48)]
 
 
-def test_small_text_is_enlarged_from_the_original(monkeypatch):
-    # Text 6 px tall in the original: the AI would invent its letters
+def test_small_text_keeps_real_esrgans_own_result(monkeypatch):
+    # Text 6 px tall in the original. The line model invents characters
+    # at this size (PH0x60 became PH0:60), and enlarging the original
+    # instead left it blurry with a dark halo: Real-ESRGAN's own result
+    # was the clearest, so it stays
     original = Image.new("RGB", (100, 100), "#ffffff")
     enhanced = Image.new("RGB", (400, 400), "#ff0000")
     box = np.array([[40, 40], [360, 40], [360, 64], [40, 64]], np.int32)
@@ -328,14 +331,13 @@ def test_small_text_is_enlarged_from_the_original(monkeypatch):
     monkeypatch.setattr(
         main,
         "realesrgan_upscale",
-        lambda *args: pytest.fail("redrew small text with the AI"),
+        lambda *args: pytest.fail("redrew small text with the line model"),
     )
 
     result, found = main.sharpen_lettering(original, enhanced)
 
-    assert found
-    assert result.getpixel((200, 52)) == (255, 255, 255)
-    assert result.getpixel((200, 300)) == (255, 0, 0)
+    assert not found
+    assert result.getpixel((200, 52)) == (255, 0, 0)
 
 
 def test_large_text_is_redrawn_by_the_line_model(monkeypatch):
