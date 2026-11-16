@@ -118,9 +118,24 @@ TEXT_MODEL_PATH = (
 TEXT_DETECT_SIDE = 1920
 TEXT_MIN_CONFIDENCE = 0.6
 # Text shorter than this in the original photo (px) is too small for the
-# line model, which invents letter shapes there; it keeps Real-ESRGAN's
-# own result
+# line model, which invents letter shapes there
 SMALL_TEXT_HEIGHT = 12
+# OpenCV model zoo's English CRNN text reader (digits and a-z). It checks
+# that the AI didn't invent letters: see sharpen_lettering
+TEXT_READER_PATH = (
+    Path(__file__).resolve().parent
+    / "models"
+    / "text_recognition_CRNN_EN_2023feb_fp16.onnx"
+)
+TEXT_READER_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
+TEXT_READER_SIZE = (100, 32)
+# Readings shorter than this, or text longer than this many times its
+# height (squeezed into the reader's 100 x 32 input), can't be checked
+TEXT_READ_MIN_LENGTH = 3
+TEXT_READ_MAX_ASPECT = 8
+# Share of characters two readings may differ by and still say the same:
+# the reader itself misreads the odd letter
+TEXT_READ_TOLERANCE = 0.25
 
 # IS-Net cut-out model (rembg's isnet-general-use), downloaded by
 # npm run setup: at 179 MB it is too big for git
@@ -172,6 +187,7 @@ REFINE_CONTRAST = 60
 _ai_model = None
 _text_model = None
 _light_model = None
+_text_reader = None
 _background_model = None
 _ai_lock = Lock()
 
@@ -409,40 +425,142 @@ def text_mask(size, boxes):
     return Image.fromarray(mask)
 
 
-def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
-    """Redraw large detected text with the line-art model. Returns the
-    image and whether any text was redrawn.
+def text_reader_available():
+    return TEXT_READER_PATH.is_file()
 
-    Small text keeps Real-ESRGAN's own result: on product photos it was
-    the clearest. The line model invents characters at that size (PH0x60
-    became PH0:60), and enlarging the original instead left the text
-    blurry with a dark halo."""
-    boxes = detect_text(enhanced)
-    scale = enhanced.width / original.width
-    large = [
-        box
-        for box in boxes
-        if min(cv2.minAreaRect(box)[1]) / scale >= SMALL_TEXT_HEIGHT
-    ]
 
-    if not large:
-        return enhanced, False
+def read_text(gray: np.ndarray, box):
+    """What OCR reads in one detected box of a grayscale image."""
+    global _text_reader
 
-    lettering = realesrgan_upscale(original, REALESRGAN_LINE_MODEL)
-
-    if lettering.size != enhanced.size:
-        lettering = lettering.resize(
-            enhanced.size,
-            Image.Resampling.LANCZOS,
-        )
-
-    enhanced = Image.composite(
-        lettering,
-        enhanced,
-        text_mask(enhanced.size, large),
+    width, height = TEXT_READER_SIZE
+    # Detected boxes run bottom-left, top-left, top-right, bottom-right
+    target = np.float32(
+        [[0, height - 1], [0, 0], [width - 1, 0], [width - 1, height - 1]]
+    )
+    transform = cv2.getPerspectiveTransform(
+        np.float32(box).reshape(4, 2), target
+    )
+    crop = cv2.warpPerspective(gray, transform, (width, height))
+    blob = cv2.dnn.blobFromImage(
+        crop, size=TEXT_READER_SIZE, mean=127.5, scalefactor=1 / 127.5
     )
 
-    return enhanced, True
+    with _ai_lock:
+        if _text_reader is None:
+            _text_reader = cv2.dnn.readNetFromONNX(str(TEXT_READER_PATH))
+
+        _text_reader.setInput(blob)
+        scores = _text_reader.forward()
+
+    # CTC: 0 is "no character", repeats in a row are one character
+    text, previous = [], 0
+
+    for index in scores[:, 0, :].argmax(axis=1):
+        if index and index != previous:
+            text.append(TEXT_READER_CHARS[index - 1])
+        previous = index
+
+    return "".join(text)
+
+
+def same_reading(first: str, second: str):
+    """Whether two OCR readings say the same, allowing for misreads."""
+    rows, columns = len(first) + 1, len(second) + 1
+    distance = list(range(columns))
+
+    for row in range(1, rows):
+        previous, distance[0] = distance[0], row
+
+        for column in range(1, columns):
+            current = distance[column]
+            distance[column] = min(
+                distance[column] + 1,
+                distance[column - 1] + 1,
+                previous + (first[row - 1] != second[column - 1]),
+            )
+            previous = current
+
+    return distance[-1] <= TEXT_READ_TOLERANCE * max(len(first), len(second))
+
+
+def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
+    """Make sure the AI didn't invent letters, and redraw large text
+    crisply where that is safe. Returns the image and whether any text
+    was replaced.
+
+    On a soft photo the AI draws crisp letters that aren't there
+    ("Panasonic" came out "Panaoonio"). OCR reads each piece of text in
+    the original and in the AI's version: if they say the same, the AI's
+    crisp version stays, or for large text the line model's, when that
+    reads the same too. If not, the text comes from the original,
+    enlarged: soft, but right."""
+    boxes = detect_text(enhanced)
+
+    if not boxes or not text_reader_available():
+        return enhanced, False
+
+    scale = enhanced.width / original.width
+    faithful = original.resize(
+        enhanced.size,
+        Image.Resampling.LANCZOS,
+    ).filter(
+        ImageFilter.UnsharpMask(
+            radius=max(1.0, scale * 0.5),
+            percent=60,
+            threshold=3,
+        )
+    )
+
+    def gray(image):
+        return cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2GRAY)
+
+    faithful_gray, enhanced_gray = gray(faithful), gray(enhanced)
+    line = line_gray = None
+    redrawn, restored = [], []
+
+    for box in boxes:
+        (_, _), (width, height), _ = cv2.minAreaRect(box)
+        short, long = sorted((width, height))
+
+        if short < 1 or long / short > TEXT_READ_MAX_ASPECT:
+            continue
+
+        reading = read_text(faithful_gray, box)
+
+        if len(reading) < TEXT_READ_MIN_LENGTH:
+            continue
+
+        if (
+            short / scale >= SMALL_TEXT_HEIGHT
+            and realesrgan_available(REALESRGAN_LINE_MODEL)
+        ):
+            if line is None:
+                line = realesrgan_upscale(original, REALESRGAN_LINE_MODEL)
+
+                if line.size != enhanced.size:
+                    line = line.resize(enhanced.size, Image.Resampling.LANCZOS)
+
+                line_gray = gray(line)
+
+            if same_reading(read_text(line_gray, box), reading):
+                redrawn.append(box)
+                continue
+
+        if not same_reading(read_text(enhanced_gray, box), reading):
+            restored.append(box)
+
+    if redrawn:
+        enhanced = Image.composite(
+            line, enhanced, text_mask(enhanced.size, redrawn)
+        )
+
+    if restored:
+        enhanced = Image.composite(
+            faithful, enhanced, text_mask(enhanced.size, restored)
+        )
+
+    return enhanced, bool(redrawn or restored)
 
 
 def background_available():

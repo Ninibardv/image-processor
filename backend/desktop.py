@@ -203,6 +203,7 @@ def use_plain_model_paths(platform=sys.platform, shorten=short_path):
         "TEXT_MODEL_PATH",
         "BACKGROUND_MODEL_PATH",
         "LIGHT_MODEL_PATH",
+        "TEXT_READER_PATH",
     ):
         path = getattr(backend, name)
 

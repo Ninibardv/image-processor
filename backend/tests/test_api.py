@@ -3,7 +3,7 @@ from io import BytesIO
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 import main
 from main import app
@@ -318,46 +318,132 @@ def test_ai_enhance_upscales_photos_that_must_be_enlarged(monkeypatch):
     assert seen == [(64, 48)]
 
 
-def test_small_text_keeps_real_esrgans_own_result(monkeypatch):
-    # Text 6 px tall in the original. The line model invents characters
-    # at this size (PH0x60 became PH0:60), and enlarging the original
-    # instead left it blurry with a dark halo: Real-ESRGAN's own result
-    # was the clearest, so it stays
-    original = Image.new("RGB", (100, 100), "#ffffff")
-    enhanced = Image.new("RGB", (400, 400), "#ff0000")
-    box = np.array([[40, 40], [360, 40], [360, 64], [40, 64]], np.int32)
+# The fake photos below are flat colours: the original white (so its
+# plain enlargement is white), Real-ESRGAN's result red, the line
+# model's blue. fake_reader says what OCR reads in each
+ORIGINAL_GRAY, REALESRGAN_GRAY, LINE_GRAY = 255, 76, 29
+TEXT_BOX = np.array([[40, 64], [40, 40], [360, 40], [360, 64]], np.int32)
+WORD_BOX = np.array([[160, 120], [160, 40], [360, 40], [360, 120]], np.int32)
+
+
+def fake_reader(monkeypatch, readings, box):
+    def read_text(gray, found_box):
+        x, y = found_box.reshape(4, 2).mean(axis=0).astype(int)
+        value = int(gray[y, x])
+        return next(
+            text for level, text in readings.items() if abs(value - level) < 8
+        )
 
     monkeypatch.setattr(main, "detect_text", lambda image: [box])
+    monkeypatch.setattr(main, "read_text", read_text)
+    monkeypatch.setattr(main, "text_reader_available", lambda: True)
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: True)
     monkeypatch.setattr(
-        main,
-        "realesrgan_upscale",
-        lambda *args: pytest.fail("redrew small text with the line model"),
+        main, "realesrgan_upscale", lambda *args: Image.new("RGB", (400, 400), "#0000ff")
     )
 
-    result, found = main.sharpen_lettering(original, enhanced)
+
+def lettering(monkeypatch, readings, box=TEXT_BOX):
+    fake_reader(monkeypatch, readings, box)
+    original = Image.new("RGB", (100, 100), "#ffffff")
+    enhanced = Image.new("RGB", (400, 400), "#ff0000")
+    return main.sharpen_lettering(original, enhanced)
+
+
+def centre(box):
+    x, y = box.reshape(4, 2).mean(axis=0).astype(int)
+    return int(x), int(y)
+
+
+def test_text_the_ai_read_right_keeps_the_ai_result(monkeypatch):
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "screwdriverset",
+        REALESRGAN_GRAY: "screwdriveaset",
+        LINE_GRAY: "screworiveraset",
+    })
+
+    assert not found
+    assert result.getpixel(centre(TEXT_BOX)) == (255, 0, 0)
+
+
+def test_text_the_ai_invented_comes_from_the_original(monkeypatch):
+    # "Panasonic" came out "Panaoonio" from Real-ESRGAN
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "panasonic",
+        REALESRGAN_GRAY: "punaoonio",
+        LINE_GRAY: "pannbonio",
+    }, WORD_BOX)
+
+    assert found
+    assert result.getpixel(centre(WORD_BOX)) == (255, 255, 255)
+
+
+def test_large_text_the_line_model_reads_right_is_redrawn(monkeypatch):
+    # 20 px tall in the original
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "ronix",
+        REALESRGAN_GRAY: "ronix",
+        LINE_GRAY: "ronix",
+    }, WORD_BOX)
+
+    assert found
+    assert result.getpixel(centre(WORD_BOX)) == (0, 0, 255)
+
+
+def test_small_text_is_never_redrawn_by_the_line_model(monkeypatch):
+    # 6 px tall: the line model invents characters (PH0x60 became PH0:60)
+    result, _ = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "phox60",
+        REALESRGAN_GRAY: "phox60",
+        LINE_GRAY: "phox60",
+    })
+
+    assert result.getpixel(centre(TEXT_BOX)) == (255, 0, 0)
+
+
+def test_text_ocr_cannot_read_keeps_the_ai_result(monkeypatch):
+    # Too short a reading to tell whether the AI got it right
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "i",
+        REALESRGAN_GRAY: "x",
+        LINE_GRAY: "o",
+    }, WORD_BOX)
+
+    assert not found
+    assert result.getpixel(centre(WORD_BOX)) == (255, 0, 0)
+
+
+def test_long_lines_are_not_checked(monkeypatch):
+    # 320 x 24: squeezed into OCR's 100 x 32 input, a long line reads as
+    # nonsense whichever version it comes from
+    long_line = np.array([[0, 64], [0, 40], [400, 40], [400, 64]], np.int32)
+
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "paocopropaion",
+        REALESRGAN_GRAY: "phoeuphiophiaod",
+        LINE_GRAY: "spadelphicauphaion",
+    }, long_line)
 
     assert not found
     assert result.getpixel((200, 52)) == (255, 0, 0)
 
 
-def test_large_text_is_redrawn_by_the_line_model(monkeypatch):
-    original = Image.new("RGB", (100, 100), "#ffffff")
-    enhanced = Image.new("RGB", (400, 400), "#ff0000")
-    # 20 px tall in the original
-    box = np.array([[40, 40], [360, 40], [360, 120], [40, 120]], np.int32)
-    models = []
+def test_read_text_reads_a_word():
+    if not main.text_reader_available():
+        pytest.skip("text reader model not installed")
 
-    def fake_upscale(image, model=main.REALESRGAN_MODEL):
-        models.append(model)
-        return Image.new("RGB", (400, 400), "#0000ff")
+    image = Image.new("L", (600, 140), 255)
+    draw = ImageDraw.Draw(image)
+    draw.text((30, 30), "Panasonic", fill=0, font=ImageFont.load_default(size=60))
+    left, top, right, bottom = draw.textbbox(
+        (30, 30), "Panasonic", font=ImageFont.load_default(size=60)
+    )
+    left, top, right, bottom = left - 8, top - 8, right + 8, bottom + 8
+    box = np.array(
+        [[left, bottom], [left, top], [right, top], [right, bottom]], np.int32
+    )
 
-    monkeypatch.setattr(main, "detect_text", lambda image: [box])
-    monkeypatch.setattr(main, "realesrgan_upscale", fake_upscale)
-
-    result, _ = main.sharpen_lettering(original, enhanced)
-
-    assert models == [main.REALESRGAN_LINE_MODEL]
-    assert result.getpixel((200, 80)) == (0, 0, 255)
+    assert main.read_text(np.asarray(image), box) == "panasonic"
 
 
 def test_tighten_edges_makes_a_soft_outline_crisp():

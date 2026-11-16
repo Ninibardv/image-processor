@@ -28,8 +28,11 @@ and Apple Silicon)
     Vercel), it uses Real-ESRGAN's light 4× model on the processor, a few
     seconds per photo and close in quality; the basic 2× upscaler is the
     last resort. The app says which one made the image.
-- **Sharpen Text & Logos:** finds lettering automatically and redraws it
-  cleanly during AI Enhance.
+- **Sharpen Text & Logos:** finds lettering automatically during AI
+  Enhance and checks it with OCR: where the AI drew different letters from
+  the photo (on a soft photo "Panasonic" can come out "Panaoonio"), that
+  text is taken from the photo itself, enlarged, so it stays right. Large
+  text that reads right is redrawn crisply.
 - **File name and format:** the output name is filled in from the uploaded
   file. Export as WebP (smaller files) or PNG (lossless, opens everywhere);
   both keep transparency.
@@ -227,6 +230,7 @@ backend/                    FastAPI image processing API (Python 3.13, uv)
   desktop.py                desktop app: local server + native window
   setup_tools.py            downloads Real-ESRGAN and the background model
   models/                   light 4× AI model, FSRCNN upscaler, text detection
+                            and reading
   tests/                    pytest suite
 frontend/                   React + Vite interface
 installer/                  installer build script, Windows recipe, INSTALL.txt
@@ -277,8 +281,9 @@ OpenCV allows.
 - [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao Wang et
   al., used through its ncnn/Vulkan release for AI upscaling, and its
   `realesr-general-x4v3` model (converted to ONNX) as the light 4× model.
-- [OpenCV](https://opencv.org): the FSRCNN super-resolution model and the
-  PP-OCRv3 text detection model (from the OpenCV model zoo).
+- [OpenCV](https://opencv.org): the FSRCNN super-resolution model, and
+  from the OpenCV model zoo the PP-OCRv3 text detection model and the
+  English CRNN text reader that checks the AI didn't invent letters.
 - [IS-Net](https://github.com/xuebinqin/DIS) by Xuebin Qin et al. for
   background removal, using the `isnet-general-use` model published by
   [rembg](https://github.com/danielgatis/rembg).
