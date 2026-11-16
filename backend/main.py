@@ -142,6 +142,11 @@ EDGE_BAND = 5
 # Opacity this low (0-255) is invisible on white but shows as a haze on
 # dark backgrounds: made fully transparent
 FAINT_ALPHA = 6
+# How far outside 0-255 remove_fringe's estimate may land (photo noise)
+# before the pixel counts as holding no background
+FRINGE_TOLERANCE = 32
+# How far (in pixels) remove_fringe looks for the solid product's colour
+FRINGE_REACH = 3
 
 _ai_model = None
 _text_model = None
@@ -563,10 +568,42 @@ def remove_fringe(image: Image.Image, color):
         data[..., :3] - (1 - alpha) * color
     ) / np.maximum(alpha, 1e-3)
 
+    observed = data[..., :3]
+
+    # Where the cut-out's alpha is a little too low, taking background
+    # out overshoots past the product's own colour, to black on a dark
+    # product: a dark outline once tighten_edges makes the edge solid.
+    # So the result stays between the pixel as photographed and the
+    # colour of the solid product right next to it
+    solid = (alpha[..., 0] >= 0.95).astype(np.float32)
+    weight = cv2.GaussianBlur(solid, (0, 0), FRINGE_REACH)
+    nearby = cv2.GaussianBlur(
+        observed * solid[..., None], (0, 0), FRINGE_REACH
+    ) / np.maximum(weight, 1e-6)[..., None]
+    has_nearby = (weight > 0.05)[..., None]
+
+    product = np.where(
+        has_nearby,
+        np.clip(
+            product,
+            np.minimum(observed, nearby),
+            np.maximum(observed, nearby),
+        ),
+        product,
+    )
+
+    # With no solid product nearby, a result far outside 0-255 means the
+    # pixel holds no background at all: it keeps its colour
+    mixed = np.all(
+        (product > -FRINGE_TOLERANCE) & (product < 255 + FRINGE_TOLERANCE),
+        axis=-1,
+        keepdims=True,
+    )
+
     data[..., :3] = np.where(
-        edge,
+        edge & mixed,
         np.clip(product, 0, 255),
-        data[..., :3],
+        observed,
     )
 
     return Image.fromarray(data.round().astype(np.uint8), "RGBA")

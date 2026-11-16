@@ -386,6 +386,34 @@ def test_remove_fringe_takes_out_the_old_background():
     assert alpha == 128
 
 
+def test_remove_fringe_keeps_edge_pixels_that_show_no_background():
+    # The cut-out calls this pixel half covered, but it is already the
+    # product's own dark grey. Taking white out would make it black, a
+    # dark rim once tighten_edges makes the edge solid
+    image = Image.new("RGBA", (1, 1), (70, 70, 70, 140))
+
+    fixed = main.remove_fringe(image, np.array([255, 255, 255]))
+
+    assert fixed.getpixel((0, 0)) == (70, 70, 70, 140)
+
+
+def test_remove_fringe_stops_at_the_products_own_colour():
+    # Dark grey product, then an edge pixel that the cut-out calls half
+    # covered. Taking white out gives a colour darker than the product
+    # itself: black, which shows as a dark outline. It should stay the
+    # product's grey
+    image = Image.new("RGBA", (20, 1), (35, 35, 35, 255))
+    image.putpixel((10, 0), (120, 120, 120, 128))
+    for x in range(11, 20):
+        image.putpixel((x, 0), (255, 255, 255, 0))
+
+    fixed = main.remove_fringe(image, np.array([255, 255, 255]))
+
+    red, green, blue, alpha = fixed.getpixel((10, 0))
+    assert 30 <= red <= 40 and 30 <= green <= 40 and 30 <= blue <= 40
+    assert alpha == 128
+
+
 def box_photo():
     """A dark box with white lettering on a white backdrop."""
     photo = Image.new("RGB", (200, 200), "#ffffff")
