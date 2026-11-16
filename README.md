@@ -15,7 +15,7 @@ and Apple Silicon)
 
 - **Upload:** click, drag and drop, or paste an image (JPG, PNG or WebP, up
   to 10 MB).
-- **Output size:** 200 to 3000 px, default 800 × 1000. The product is
+- **Output size:** 200 to 3000 px, default 3000 × 3000. The product is
   centred on a white background.
 - **Remove Background:** cuts the product out with an AI model and saves it
   on a transparent background instead of white.
@@ -132,6 +132,22 @@ packages or to retry the Real-ESRGAN or background model download. `npm run dev`
 backend (`[api]`) and the web app (`[web]`) together and opens the browser.
 Ctrl+C stops both.
 
+## Online version (Vercel)
+
+`vercel.json` deploys the web app and the backend as one Vercel project
+with two services: `frontend` (the Vite build) at `/`, and `backend` (the
+FastAPI app) at `/api`, with the `/api` prefix removed before FastAPI sees
+the path, as in `npm run dev`. The backend's build runs `setup_tools.py`,
+which downloads the background removal model; Real-ESRGAN has no Linux
+build and needs a GPU, so AI Enhance online uses the basic upscaler.
+
+- Vercel accepts uploads up to 4.5 MB. The web app re-encodes bigger photos
+  in the browser (WebP, quality 95, smaller only when that isn't enough)
+  before sending them; locally there is no limit.
+- In the Vercel project settings, leave Root Directory empty: the services
+  set their own folders and build commands.
+- Run both services as Vercel does with `vercel dev` (needs uv).
+
 ## Building the installers
 
 Each installer is built on its own kind of computer: Windows on a Windows
@@ -215,6 +231,7 @@ installer/                  installer build script, Windows recipe, INSTALL.txt
 Start Image Studio.command  macOS launcher (run from source)
 Start Image Studio.bat      Windows launcher (run from source)
 BUILDING.md                 how to build the installers
+vercel.json                 Vercel deployment (online version)
 process.py                  separate background-removal batch script
 ```
 

@@ -10,10 +10,11 @@ import {
 import { describeEngine } from "./engine";
 import { parseDimension, pastedFile, suggestFilename } from "./files";
 import { chooseSaveLocation, saveImage } from "./save";
+import { fitUpload } from "./upload";
 import "./App.css";
 
-const DEFAULT_WIDTH = 800;
-const DEFAULT_HEIGHT = 1000;
+const DEFAULT_WIDTH = 3000;
+const DEFAULT_HEIGHT = 3000;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const STATUS_RETRY_MS = 2000;
 const levels: {
@@ -192,8 +193,9 @@ function App() {
     setEngine(null);
 
     try {
+      const upload = await fitUpload(file, status?.maxUploadBytes ?? null);
       const { image, engine: usedEngine } = await processImage({
-        file,
+        file: upload,
         filename: cleanName,
         width: widthPx,
         height: heightPx,
@@ -367,7 +369,7 @@ function App() {
           </div>
 
           <p className="dimension-hint">
-            Default: 800 × 1000 px · Allowed: 200–3000 px
+            Default: 3000 × 3000 px · Allowed: 200–3000 px
           </p>
 
           {!validDimensions && (

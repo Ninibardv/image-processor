@@ -23,12 +23,15 @@ export type ServerStatus = {
   realesrgan: boolean;
   sharpenText: boolean;
   removeBackground: boolean;
+  // Largest upload the server accepts, null for no limit
+  maxUploadBytes: number | null;
 };
 
 export const SERVER_DOWN =
   "Can't reach the image server. Restart Image Studio and try again.";
 
-// Vite forwards /api to the backend, see vite.config.ts
+// Vite forwards /api to the backend, see vite.config.ts; online, Vercel
+// does, see vercel.json
 const API_URL = "/api";
 
 // fetch fails when the dev server is down; Vite's proxy answers 502
@@ -58,6 +61,8 @@ export async function fetchStatus(): Promise<ServerStatus> {
     realesrgan: data.realesrgan === true,
     sharpenText: data.sharpen_text === true,
     removeBackground: data.remove_background === true,
+    maxUploadBytes:
+      typeof data.max_upload_bytes === "number" ? data.max_upload_bytes : null,
   };
 }
 
@@ -86,6 +91,11 @@ export async function processImage(
     method: "POST",
     body: formData,
   });
+
+  // Vercel's own answer, before the backend sees the photo
+  if (response.status === 413) {
+    throw new Error("This photo is too large to upload. Try a smaller one.");
+  }
 
   if (!response.ok) {
     const data = await response.json().catch(() => null);

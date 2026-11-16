@@ -120,6 +120,7 @@ def test_status_when_realesrgan_is_installed(monkeypatch):
         "realesrgan": True,
         "sharpen_text": True,
         "remove_background": True,
+        "max_upload_bytes": None,
     }
 
 
@@ -131,7 +132,14 @@ def test_status_when_realesrgan_is_missing(monkeypatch):
         "realesrgan": False,
         "sharpen_text": False,
         "remove_background": False,
+        "max_upload_bytes": None,
     }
+
+
+def test_status_reports_the_upload_limit_on_vercel(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 4_000_000)
+
+    assert client.get("/status").json()["max_upload_bytes"] == 4_000_000
 
 
 def fake_cutout(monkeypatch, box):
@@ -191,7 +199,31 @@ def test_remove_background_as_transparent_png(monkeypatch):
         assert result.getchannel("A").getpixel((0, 0)) == 0
 
 
-def test_ai_enhance_only_upscales_as_much_as_needed(monkeypatch):
+def test_ai_enhance_skips_photos_that_need_no_enlarging(monkeypatch):
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: True)
+    monkeypatch.setattr(
+        main,
+        "realesrgan_upscale",
+        lambda *args: pytest.fail("upscaled a photo that is big enough"),
+    )
+
+    # A 600 x 400 photo shown at no more than 180 x 180
+    response = client.post(
+        "/process",
+        files={"file": ("photo.png", png_bytes((600, 400)), "image/png")},
+        data={
+            "filename": "big",
+            "enhancement_level": "ai",
+            "width": "200",
+            "height": "200",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["x-ai-engine"] == "not-needed"
+
+
+def test_ai_enhance_upscales_photos_that_must_be_enlarged(monkeypatch):
     seen = []
 
     def fake_realesrgan(image, model=main.REALESRGAN_MODEL):
@@ -201,28 +233,80 @@ def test_ai_enhance_only_upscales_as_much_as_needed(monkeypatch):
     monkeypatch.setattr(main, "realesrgan_available", lambda *args: True)
     monkeypatch.setattr(main, "realesrgan_upscale", fake_realesrgan)
 
-    image = Image.new("RGBA", (1600, 1200), "#3366cc")
-    result, engine = main.ai_upscale(image, fit=(400, 400))
+    response = process(enhancement_level="ai", width="400", height="400")
 
-    # Shown at 400 x 300: the input is shrunk to that, never below it
-    assert engine == "realesrgan"
-    assert seen == [(400, 300)]
-    assert result.size == (1600, 1200)
+    assert response.headers["x-ai-engine"] == "realesrgan"
+    assert seen == [(64, 48)]
 
 
-def test_ai_enhance_never_enlarges_before_upscaling(monkeypatch):
-    seen = []
+def test_small_text_is_enlarged_from_the_original(monkeypatch):
+    # Text 6 px tall in the original: the AI would invent its letters
+    original = Image.new("RGB", (100, 100), "#ffffff")
+    enhanced = Image.new("RGB", (400, 400), "#ff0000")
+    box = np.array([[40, 40], [360, 40], [360, 64], [40, 64]], np.int32)
 
-    def fake_realesrgan(image, model=main.REALESRGAN_MODEL):
-        seen.append(image.size)
-        return image.resize((image.width * 4, image.height * 4))
+    monkeypatch.setattr(main, "detect_text", lambda image: [box])
+    monkeypatch.setattr(
+        main,
+        "realesrgan_upscale",
+        lambda *args: pytest.fail("redrew small text with the AI"),
+    )
 
-    monkeypatch.setattr(main, "realesrgan_available", lambda *args: True)
-    monkeypatch.setattr(main, "realesrgan_upscale", fake_realesrgan)
+    result, found = main.sharpen_lettering(original, enhanced)
 
-    main.ai_upscale(Image.new("RGBA", (100, 80)), fit=(2700, 2700))
+    assert found
+    assert result.getpixel((200, 52)) == (255, 255, 255)
+    assert result.getpixel((200, 300)) == (255, 0, 0)
 
-    assert seen == [(100, 80)]
+
+def test_large_text_is_redrawn_by_the_line_model(monkeypatch):
+    original = Image.new("RGB", (100, 100), "#ffffff")
+    enhanced = Image.new("RGB", (400, 400), "#ff0000")
+    # 20 px tall in the original
+    box = np.array([[40, 40], [360, 40], [360, 120], [40, 120]], np.int32)
+    models = []
+
+    def fake_upscale(image, model=main.REALESRGAN_MODEL):
+        models.append(model)
+        return Image.new("RGB", (400, 400), "#0000ff")
+
+    monkeypatch.setattr(main, "detect_text", lambda image: [box])
+    monkeypatch.setattr(main, "realesrgan_upscale", fake_upscale)
+
+    result, _ = main.sharpen_lettering(original, enhanced)
+
+    assert models == [main.REALESRGAN_LINE_MODEL]
+    assert result.getpixel((200, 80)) == (0, 0, 255)
+
+
+def test_tighten_edges_makes_a_soft_outline_crisp():
+    # A product whose edge fades from opaque to clear over 8 pixels
+    row = np.concatenate([
+        np.full(16, 255.0), np.linspace(255, 0, 8), np.zeros(16)
+    ])
+    alpha = np.tile(row.astype(np.uint8), (10, 1))
+    image = Image.fromarray(
+        np.dstack([np.full((10, 40, 3), 200, np.uint8), alpha]), "RGBA"
+    )
+
+    result = np.asarray(main.tighten_edges(image).getchannel("A"))[5]
+
+    fading = ((result > 10) & (result < 245)).sum()
+    assert fading < ((alpha[5] > 10) & (alpha[5] < 245)).sum() / 2
+    assert result[0] == 255 and result[-1] == 0
+
+
+def test_tighten_edges_keeps_see_through_parts_inside():
+    # Glass: half see-through, well inside the product's outline
+    alpha = np.full((60, 60), 255, np.uint8)
+    alpha[20:40, 20:40] = 120
+    image = Image.fromarray(
+        np.dstack([np.full((60, 60, 3), 200, np.uint8), alpha]), "RGBA"
+    )
+
+    result = np.asarray(main.tighten_edges(image).getchannel("A"))
+
+    assert result[30, 30] == 120
 
 
 def test_remove_background_centres_the_product(monkeypatch):
@@ -312,6 +396,34 @@ def test_fill_product_makes_an_unsure_box_solid():
     assert result[100, 60] == 255  # the box itself
     assert result[65, 80] == 255  # white lettering on the box
     assert result[10, 10] == 0  # the backdrop
+
+
+def test_fill_product_keeps_an_item_the_model_missed():
+    # A set of two items; the model only found the left one
+    photo = Image.new("RGB", (200, 200), "#ffffff")
+    draw = ImageDraw.Draw(photo)
+    draw.rectangle((20, 60, 80, 160), fill="#202020")
+    draw.rectangle((120, 80, 180, 160), fill="#303030")
+    model = np.zeros((200, 200), dtype=np.uint8)
+    model[60:161, 20:81] = 255
+
+    result = main.fill_product(np.asarray(photo), model)
+
+    assert result[120, 150] == 255
+    assert result[30, 100] == 0
+
+
+def test_fill_product_ignores_specks():
+    photo = Image.new("RGB", (200, 200), "#ffffff")
+    draw = ImageDraw.Draw(photo)
+    draw.rectangle((20, 60, 80, 160), fill="#202020")
+    draw.rectangle((150, 20, 152, 22), fill="#000000")
+    model = np.zeros((200, 200), dtype=np.uint8)
+    model[60:161, 20:81] = 255
+
+    result = main.fill_product(np.asarray(photo), model)
+
+    assert result[21, 151] == 0
 
 
 def test_fill_product_keeps_large_gaps_that_show_the_backdrop():

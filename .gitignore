@@ -30,3 +30,6 @@ enhanced-*.png
 # Desktop app builds
 /build/
 /installers/
+
+# Vercel CLI (vercel dev, vercel link)
+.vercel/

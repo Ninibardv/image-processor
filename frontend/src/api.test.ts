@@ -97,6 +97,12 @@ describe("processImage", () => {
     await expect(processImage(options)).rejects.toThrow("Invalid image");
   });
 
+  it("explains an upload Vercel refused as too large", async () => {
+    mockFetch(new Response("Request Entity Too Large", { status: 413 }));
+
+    await expect(processImage(options)).rejects.toThrow("too large to upload");
+  });
+
   it("falls back to a generic error message", async () => {
     mockFetch(new Response("Internal Server Error", { status: 500 }));
 
@@ -142,7 +148,21 @@ describe("fetchStatus", () => {
       realesrgan: true,
       sharpenText: false,
       removeBackground: true,
+      maxUploadBytes: null,
     });
     expect(fetchMock.mock.calls[0][0]).toBe("/api/status");
+  });
+
+  it("reads the upload limit", async () => {
+    mockFetch(
+      Response.json({
+        realesrgan: false,
+        sharpen_text: false,
+        remove_background: true,
+        max_upload_bytes: 4000000,
+      })
+    );
+
+    expect((await fetchStatus()).maxUploadBytes).toBe(4000000);
   });
 });

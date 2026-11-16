@@ -28,13 +28,17 @@ app = FastAPI(title="Image Studio API")
 # Shows up in the uvicorn console output
 logger = logging.getLogger("uvicorn.error")
 
-DEFAULT_WIDTH = 800
-DEFAULT_HEIGHT = 1000
+DEFAULT_WIDTH = 3000
+DEFAULT_HEIGHT = 3000
 BACKGROUND_COLOR = "#FFFFFF"
 WEBP_QUALITY = 92
 # 6, the slowest, takes seconds on a transparent image for files only
 # about 5% smaller
 WEBP_METHOD = 4
+# Vercel (which sets VERCEL=1) refuses requests over 4.5 MB, so the
+# interface shrinks bigger photos to this before uploading. Leaves room
+# for the form fields. No limit when running locally
+MAX_UPLOAD_BYTES = 4_000_000 if os.environ.get("VERCEL") else None
 # Name sent by the interface: (Pillow format, media type, extension)
 OUTPUT_FORMATS = {
     "webp": ("WEBP", "image/webp", ".webp"),
@@ -42,11 +46,6 @@ OUTPUT_FORMATS = {
 }
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_AI_PIXELS = 1_500_000
-# AI Enhance makes the image this many times the size it is shown at.
-# At 4 (Real-ESRGAN's scale) a photo is never shrunk below the size it
-# is shown at, so small lettering and logos keep their detail; only
-# pixels the export would throw away are skipped
-AI_OVERSAMPLE = 4
 
 Image.MAX_IMAGE_PIXELS = 40_000_000
 
@@ -81,6 +80,10 @@ TEXT_MODEL_PATH = (
 )
 TEXT_DETECT_SIDE = 1920
 TEXT_MIN_CONFIDENCE = 0.6
+# Text shorter than this in the original photo (px) is too small for the
+# AI to redraw: it invents letter shapes. It is enlarged from the
+# original instead, which keeps the letters right
+SMALL_TEXT_HEIGHT = 12
 
 # IS-Net cut-out model (rembg's isnet-general-use), downloaded by
 # npm run setup: at 179 MB it is too big for git
@@ -102,8 +105,22 @@ BACKDROP_TOLERANCE = 18
 BACKDROP_DIFFERENT = 40
 # Share of the photo's edge that must be one colour to count as plain
 BACKDROP_PLAIN_SHARE = 0.9
-# Enclosed gaps smaller than this share of the product are filled
-SMALL_HOLE_SHARE = 0.02
+# A part this share of the photo that clearly differs from the backdrop
+# is product even where the model missed it, e.g. one item of a set
+SEPARATE_PART_SHARE = 0.005
+# Enclosed gaps, such as white letters printed on a box, are filled when
+# smaller than the first share of the photo, or than the second where
+# the model leans towards product. Larger ones, such as the inside of a
+# glass or a handle, keep the model's verdict
+SMALL_HOLE_SHARE = 0.002
+LETTER_HOLE_SHARE = 0.01
+# The model's cut-out edge fades over several pixels and looks blurry:
+# how much steeper it is made, and how far either side of the outline
+EDGE_STEEPNESS = 3
+EDGE_BAND = 5
+# Opacity this low (0-255) is invisible on white but shows as a haze on
+# dark backgrounds: made fully transparent
+FAINT_ALPHA = 6
 
 _ai_model = None
 _text_model = None
@@ -293,25 +310,54 @@ def text_mask(size, boxes):
 
 
 def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
-    """Redraw detected text with the line-art model."""
+    """Redraw large detected text with the line-art model, and enlarge
+    small text from the original, where the AI would invent letters."""
     boxes = detect_text(enhanced)
 
     if not boxes:
         return enhanced, False
 
-    lettering = realesrgan_upscale(original, REALESRGAN_LINE_MODEL)
+    scale = enhanced.width / original.width
+    large, small = [], []
 
-    if lettering.size != enhanced.size:
-        lettering = lettering.resize(
-            enhanced.size,
-            Image.Resampling.LANCZOS,
+    for box in boxes:
+        height = min(cv2.minAreaRect(box)[1]) / scale
+        (small if height < SMALL_TEXT_HEIGHT else large).append(box)
+
+    if large:
+        lettering = realesrgan_upscale(original, REALESRGAN_LINE_MODEL)
+
+        if lettering.size != enhanced.size:
+            lettering = lettering.resize(
+                enhanced.size,
+                Image.Resampling.LANCZOS,
+            )
+
+        enhanced = Image.composite(
+            lettering,
+            enhanced,
+            text_mask(enhanced.size, large),
         )
 
-    return Image.composite(
-        lettering,
-        enhanced,
-        text_mask(enhanced.size, boxes),
-    ), True
+    if small:
+        faithful = original.resize(
+            enhanced.size,
+            Image.Resampling.LANCZOS,
+        ).filter(
+            ImageFilter.UnsharpMask(
+                radius=max(1.0, scale * 0.6),
+                percent=120,
+                threshold=2,
+            )
+        )
+
+        enhanced = Image.composite(
+            faithful,
+            enhanced,
+            text_mask(enhanced.size, small),
+        )
+
+    return enhanced, True
 
 
 def background_available():
@@ -388,27 +434,32 @@ def fill_product(rgb, model):
     difference = np.abs(rgb - color).max(axis=2)
     sure = model > 128
 
-    # Different colours that join up with what the model is sure about:
-    # leaves out specks and anything not attached to the product
-    count, labels = cv2.connectedComponents(
+    # Different colours that join up with what the model is sure about,
+    # or that are big enough to be an item of their own the model
+    # missed, such as one piece of a set: leaves out specks
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
         ((difference > BACKDROP_DIFFERENT) | sure).astype(np.uint8),
         connectivity=8,
     )
     attached = np.zeros(count, dtype=bool)
     attached[np.unique(labels[sure])] = True
+    attached |= (
+        stats[:, cv2.CC_STAT_AREA] >= height * width * SEPARATE_PART_SHARE
+    )
     attached[0] = False
     product = attached[labels]
 
     if not product.any():
         return model
 
-    # Fill enclosed gaps, except large ones showing the backdrop, such
-    # as the space inside a kettle handle
+    # Fill enclosed gaps, except large ones showing the backdrop that
+    # the model sees as background, such as the space inside a handle
     count, gaps, stats, _ = cv2.connectedComponentsWithStats(
         (~product).astype(np.uint8),
         connectivity=4,
     )
-    size = product.sum()
+    small = height * width * SMALL_HOLE_SHARE
+    letter = height * width * LETTER_HOLE_SHARE
 
     for gap in range(1, count):
         left, top, gap_width, gap_height, area = stats[gap]
@@ -427,9 +478,9 @@ def fill_product(rgb, model):
         ).mean() > BACKDROP_PLAIN_SHARE
 
         if (
-            area < size * SMALL_HOLE_SHARE
+            area < small
             or not backdrop
-            or model[region].mean() > 128
+            or (area < letter and model[region].mean() > 64)
         ):
             product[region] = True
 
@@ -445,6 +496,10 @@ def fill_product(rgb, model):
         1,
     )
     solid = np.where(inside, 1.0, np.where(product, soft, 0.0))
+
+    # Worked out per pixel of the original photo, the outline would show
+    # as steps once the photo is enlarged
+    solid = cv2.GaussianBlur(solid.astype(np.float32), (0, 0), 0.8)
 
     return np.maximum(model, (solid * 255).round().astype(np.uint8))
 
@@ -496,6 +551,25 @@ def remove_fringe(image: Image.Image, color):
     return Image.fromarray(data.round().astype(np.uint8), "RGBA")
 
 
+def tighten_edges(image: Image.Image):
+    """Make the cut-out's outline crisp, leaving see-through parts
+    inside the product, such as glass, as they are."""
+    data = np.asarray(image).copy()
+    alpha = data[..., 3].astype(np.float32) / 255
+
+    solid = (alpha > 0.5).astype(np.uint8)
+    kernel = np.ones((EDGE_BAND * 2 + 1,) * 2, dtype=np.uint8)
+    outline = cv2.dilate(solid, kernel) != cv2.erode(solid, kernel)
+
+    steeper = np.clip((alpha - 0.5) * EDGE_STEEPNESS + 0.5, 0, 1)
+    alpha = np.where(outline, steeper, alpha)
+    alpha = (alpha * 255).round().astype(np.uint8)
+    alpha[alpha <= FAINT_ALPHA] = 0
+    data[..., 3] = alpha
+
+    return Image.fromarray(data, "RGBA")
+
+
 def product_box(mask: Image.Image):
     """Bounding box of the product in a cut-out mask, or None."""
     return mask.point(
@@ -503,27 +577,8 @@ def product_box(mask: Image.Image):
     ).getbbox()
 
 
-def ai_upscale(image: Image.Image, sharpen_text=False, fit=None):
-    """fit: the size the result will be shown at, if known."""
+def ai_upscale(image: Image.Image, sharpen_text=False):
     image = image.convert("RGBA")
-
-    # Real-ESRGAN always upscales 4x, and its time grows with the
-    # input's pixels: shrink first so the result is only as big as needed
-    if fit is not None and realesrgan_available():
-        ratio = (
-            min(fit[0] / image.width, fit[1] / image.height)
-            * AI_OVERSAMPLE
-            / REALESRGAN_SCALE
-        )
-
-        if ratio < 1:
-            image = image.resize(
-                (
-                    max(1, round(image.width * ratio)),
-                    max(1, round(image.height * ratio)),
-                ),
-                Image.Resampling.LANCZOS,
-            )
 
     # Limit large input images for memory and speed
     if image.width * image.height > MAX_AI_PIXELS:
@@ -581,6 +636,7 @@ def status():
             and realesrgan_available(REALESRGAN_LINE_MODEL)
         ),
         "remove_background": background_available(),
+        "max_upload_bytes": MAX_UPLOAD_BYTES,
     }
 
 
@@ -712,15 +768,28 @@ async def process_image(
             int(height * 0.90),
         )
 
+        # AI upscaling only adds detail to a photo that has to be
+        # enlarged. On one that is already big enough it just redraws
+        # it, softening fine lettering and logos
+        needs_upscale = (
+            min(
+                product_size[0] / image.width,
+                product_size[1] / image.height,
+            )
+            > 1
+        )
+
         # Enhance image
         if enhance:
-            if enhancement_level == "ai":
+            if enhancement_level == "ai" and not needs_upscale:
+                image = standard_enhance(image, "balanced")
+                headers["X-AI-Engine"] = "not-needed"
+            elif enhancement_level == "ai":
                 try:
                     image, engine = await run_in_threadpool(
                         ai_upscale,
                         image,
                         sharpen_text,
-                        product_size,
                     )
                     headers["X-AI-Engine"] = engine
                 except (cv2.error, RuntimeError) as error:
@@ -754,6 +823,9 @@ async def process_image(
             product_size,
             Image.Resampling.LANCZOS,
         )
+
+        if cutout is not None:
+            image = tighten_edges(image)
 
         x = (width - image.width) // 2
         y = (height - image.height) // 2
