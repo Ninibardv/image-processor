@@ -29,10 +29,12 @@ and Apple Silicon)
     seconds per photo and close in quality; the basic 2× upscaler is the
     last resort. The app says which one made the image.
 - **Sharpen Text & Logos:** finds lettering automatically during AI
-  Enhance and checks it with OCR: where the AI drew different letters from
-  the photo (on a soft photo "Panasonic" can come out "Panaoonio"), that
-  text is taken from the photo itself, enlarged, so it stays right. Large
-  text that reads right is redrawn crisply.
+  Enhance and checks it with OCR. Text is never allowed to come out
+  wrong: where the AI drew different letters from the photo (on a soft
+  photo "Panasonic" came out "Panaoonio", "6.5x150" became "6.6x150"), or
+  where the text is too small to check, it is taken from the photo
+  itself, enlarged: soft, but right. Text that reads the same stays crisp,
+  and large text is redrawn crisper still.
 - **File name and format:** the output name is filled in from the uploaded
   file. Export as WebP (smaller files) or PNG (lossless, opens everywhere);
   both keep transparency.

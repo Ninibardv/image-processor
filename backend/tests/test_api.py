@@ -327,12 +327,13 @@ WORD_BOX = np.array([[160, 120], [160, 40], [360, 40], [360, 120]], np.int32)
 
 
 def fake_reader(monkeypatch, readings, box):
-    def read_text(gray, found_box):
-        x, y = found_box.reshape(4, 2).mean(axis=0).astype(int)
+    def read_text(gray, found_box, confidence=False):
+        x, y = np.asarray(found_box).reshape(4, 2).mean(axis=0).astype(int)
         value = int(gray[y, x])
-        return next(
+        text = next(
             text for level, text in readings.items() if abs(value - level) < 8
         )
+        return (text, 1.0) if confidence else text
 
     monkeypatch.setattr(main, "detect_text", lambda image: [box])
     monkeypatch.setattr(main, "read_text", read_text)
@@ -401,31 +402,78 @@ def test_small_text_is_never_redrawn_by_the_line_model(monkeypatch):
     assert result.getpixel(centre(TEXT_BOX)) == (255, 0, 0)
 
 
-def test_text_ocr_cannot_read_keeps_the_ai_result(monkeypatch):
-    # Too short a reading to tell whether the AI got it right
+def test_text_ocr_cannot_read_comes_from_the_original(monkeypatch):
+    # Too small to read (5 px button labels on a Midea panel): no way to
+    # tell whether the AI got it right, and it had drawn "TIME" as "OIUW"
     result, found = lettering(monkeypatch, {
         ORIGINAL_GRAY: "i",
         REALESRGAN_GRAY: "x",
         LINE_GRAY: "o",
     }, WORD_BOX)
 
-    assert not found
-    assert result.getpixel(centre(WORD_BOX)) == (255, 0, 0)
+    assert found
+    assert result.getpixel(centre(WORD_BOX)) == (255, 255, 255)
 
 
-def test_long_lines_are_not_checked(monkeypatch):
-    # 320 x 24: squeezed into OCR's 100 x 32 input, a long line reads as
-    # nonsense whichever version it comes from
-    long_line = np.array([[0, 64], [0, 40], [400, 40], [400, 64]], np.int32)
-
+def test_a_short_word_must_read_exactly_the_same(monkeypatch):
+    # "Stop" redrawn as "Slop" is one letter off, but it's a wrong word
     result, found = lettering(monkeypatch, {
-        ORIGINAL_GRAY: "paocopropaion",
-        REALESRGAN_GRAY: "phoeuphiophiaod",
-        LINE_GRAY: "spadelphicauphaion",
-    }, long_line)
+        ORIGINAL_GRAY: "stop",
+        REALESRGAN_GRAY: "slop",
+        LINE_GRAY: "slop",
+    }, WORD_BOX)
+
+    assert found
+    assert result.getpixel(centre(WORD_BOX)) == (255, 255, 255)
+
+
+LONG_LINE = np.array([[0, 64], [0, 40], [400, 40], [400, 64]], np.int32)
+
+
+def test_long_lines_are_checked_piece_by_piece(monkeypatch):
+    # Squeezed whole into OCR's 100 x 32 input, a long line reads as
+    # nonsense: it is read in pieces. Here each piece reads the same
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "phox60",
+        REALESRGAN_GRAY: "phox60",
+        LINE_GRAY: "phox60",
+    }, LONG_LINE)
 
     assert not found
     assert result.getpixel((200, 52)) == (255, 0, 0)
+
+
+def test_a_long_line_with_an_invented_piece_comes_from_the_original(monkeypatch):
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "phox60",
+        REALESRGAN_GRAY: "phoi60",
+        LINE_GRAY: "phoi60",
+    }, LONG_LINE)
+
+    assert found
+    assert result.getpixel((200, 52)) == (255, 255, 255)
+
+
+def test_vertical_text_is_read_the_right_way_round():
+    if not main.text_reader_available():
+        pytest.skip("text reader model not installed")
+
+    # "Ronix" printed up the handle of a screwdriver
+    font = ImageFont.load_default(size=64)
+    word = Image.new("L", (300, 90), 255)
+    draw = ImageDraw.Draw(word)
+    draw.text((12, 4), "Ronix", fill=0, font=font)
+    left, top, right, bottom = draw.textbbox((12, 4), "Ronix", font=font)
+    image = Image.new("L", (200, 400), 255)
+    image.paste(word.rotate(90, expand=True), (50, 50))
+    # Turned a quarter anticlockwise, (x, y) lands at (y, 300 - x)
+    x0, x1 = 50 + top - 6, 50 + bottom + 6
+    y0, y1 = 50 + 300 - right - 6, 50 + 300 - left + 6
+    # As the detector gives it for upright text: a box on its side
+    box = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.int32)
+
+    gray = np.asarray(image)
+    assert main.best_reading(gray, box)[0] == "ronix"
 
 
 def test_read_text_reads_a_word():

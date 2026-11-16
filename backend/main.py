@@ -129,13 +129,17 @@ TEXT_READER_PATH = (
 )
 TEXT_READER_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
 TEXT_READER_SIZE = (100, 32)
-# Readings shorter than this, or text longer than this many times its
-# height (squeezed into the reader's 100 x 32 input), can't be checked
+# Readings shorter than this can't be checked
 TEXT_READ_MIN_LENGTH = 3
-TEXT_READ_MAX_ASPECT = 8
-# Share of characters two readings may differ by and still say the same:
-# the reader itself misreads the odd letter
-TEXT_READ_TOLERANCE = 0.25
+# Text longer than this many times its height is read in pieces about
+# TEXT_READ_PIECE_ASPECT long: squeezed whole into the reader's 100 x 32
+# input it reads as nonsense
+TEXT_READ_MAX_ASPECT = 6
+TEXT_READ_PIECE_ASPECT = 4
+# Two readings may differ by one character per this many and still say
+# the same (the reader misreads the odd letter of a long line); a short
+# word must read exactly the same: "Stop" drawn as "Slop" is wrong
+TEXT_READ_CHARS_PER_MISREAD = 6
 
 # IS-Net cut-out model (rembg's isnet-general-use), downloaded by
 # npm run setup: at 179 MB it is too big for git
@@ -429,8 +433,9 @@ def text_reader_available():
     return TEXT_READER_PATH.is_file()
 
 
-def read_text(gray: np.ndarray, box):
-    """What OCR reads in one detected box of a grayscale image."""
+def read_text(gray: np.ndarray, box, confidence=False):
+    """What OCR reads in one detected box of a grayscale image, and with
+    confidence=True how sure it is of those characters (0-1)."""
     global _text_reader
 
     width, height = TEXT_READER_SIZE
@@ -454,14 +459,23 @@ def read_text(gray: np.ndarray, box):
         scores = _text_reader.forward()
 
     # CTC: 0 is "no character", repeats in a row are one character
+    scores = scores[:, 0, :]
+    best = scores.argmax(axis=1)
     text, previous = [], 0
 
-    for index in scores[:, 0, :].argmax(axis=1):
+    for index in best:
         if index and index != previous:
             text.append(TEXT_READER_CHARS[index - 1])
         previous = index
 
-    return "".join(text)
+    if not confidence:
+        return "".join(text)
+
+    chances = np.exp(scores - scores.max(axis=1, keepdims=True))
+    chances = chances.max(axis=1) / chances.sum(axis=1)
+    characters = best != 0
+
+    return "".join(text), float(chances[characters].mean()) if characters.any() else 0.0
 
 
 def same_reading(first: str, second: str):
@@ -481,7 +495,66 @@ def same_reading(first: str, second: str):
             )
             previous = current
 
-    return distance[-1] <= TEXT_READ_TOLERANCE * max(len(first), len(second))
+    longest = max(len(first), len(second))
+    return distance[-1] <= (longest - 1) // TEXT_READ_CHARS_PER_MISREAD
+
+
+def best_reading(gray: np.ndarray, box):
+    """The reading of a box the right way round, and the box turned that
+    way. Text runs along a box's long side, upright or upside down (up a
+    screwdriver handle it would read sideways otherwise): of those, the
+    reading OCR is surest of. A squarish box is tried all four ways."""
+    points = np.asarray(box, dtype=np.float32).reshape(4, 2)
+    turns = []
+
+    for turn in range(4):
+        turned = np.roll(points, turn, axis=0)
+        # Turned boxes run bottom-left, top-left, top-right, bottom-right
+        across = np.linalg.norm(turned[2] - turned[1])
+        up = np.linalg.norm(turned[1] - turned[0])
+
+        if across >= up * 0.8:
+            turns.append(turned)
+
+    readings = [(read_text(gray, turned, confidence=True), turned) for turned in turns]
+    (text, _), turned = max(readings, key=lambda reading: reading[0][1])
+    return text, turned
+
+
+def reading_pieces(box):
+    """The box, or for a long line, pieces of it along its length."""
+    points = np.asarray(box, dtype=np.float32).reshape(4, 2)
+    first = np.linalg.norm(points[1] - points[0])
+    second = np.linalg.norm(points[2] - points[1])
+    short, long = sorted((first, second))
+
+    if short < 1 or long / short <= TEXT_READ_MAX_ASPECT:
+        return [points]
+
+    count = round(long / short / TEXT_READ_PIECE_ASPECT)
+    pieces = []
+
+    for index in range(count):
+        start, end = index / count, (index + 1) / count
+
+        if second >= first:
+            # Long sides run 0 -> 3 and 1 -> 2
+            pieces.append(np.float32([
+                points[0] + (points[3] - points[0]) * start,
+                points[1] + (points[2] - points[1]) * start,
+                points[1] + (points[2] - points[1]) * end,
+                points[0] + (points[3] - points[0]) * end,
+            ]))
+        else:
+            # Long sides run 0 -> 1 and 3 -> 2
+            pieces.append(np.float32([
+                points[0] + (points[1] - points[0]) * start,
+                points[0] + (points[1] - points[0]) * end,
+                points[3] + (points[2] - points[3]) * end,
+                points[3] + (points[2] - points[3]) * start,
+            ]))
+
+    return pieces
 
 
 def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
@@ -490,11 +563,12 @@ def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
     was replaced.
 
     On a soft photo the AI draws crisp letters that aren't there
-    ("Panasonic" came out "Panaoonio"). OCR reads each piece of text in
-    the original and in the AI's version: if they say the same, the AI's
-    crisp version stays, or for large text the line model's, when that
-    reads the same too. If not, the text comes from the original,
-    enlarged: soft, but right."""
+    ("Panasonic" came out "Panaoonio", "TIME" on a Midea panel "OIUW").
+    OCR reads each piece of text in the original and in the AI's version:
+    if they say the same, the AI's crisp version stays, or for large text
+    the line model's, when that reads the same too. Otherwise, or when
+    the text is too small to read, it comes from the original, enlarged:
+    soft, but right."""
     boxes = detect_text(enhanced)
 
     if not boxes or not text_reader_available():
@@ -520,19 +594,21 @@ def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
     redrawn, restored = [], []
 
     for box in boxes:
-        (_, _), (width, height), _ = cv2.minAreaRect(box)
-        short, long = sorted((width, height))
+        # What the original says, piece by piece, read the right way round
+        readings = [best_reading(faithful_gray, piece) for piece in reading_pieces(box)]
 
-        if short < 1 or long / short > TEXT_READ_MAX_ASPECT:
+        if any(len(text) < TEXT_READ_MIN_LENGTH for text, _ in readings):
+            restored.append(box)
             continue
 
-        reading = read_text(faithful_gray, box)
-
-        if len(reading) < TEXT_READ_MIN_LENGTH:
-            continue
+        def reads_right(image_gray):
+            return all(
+                same_reading(read_text(image_gray, turned), text)
+                for text, turned in readings
+            )
 
         if (
-            short / scale >= SMALL_TEXT_HEIGHT
+            min(cv2.minAreaRect(box)[1]) / scale >= SMALL_TEXT_HEIGHT
             and realesrgan_available(REALESRGAN_LINE_MODEL)
         ):
             if line is None:
@@ -543,11 +619,11 @@ def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
 
                 line_gray = gray(line)
 
-            if same_reading(read_text(line_gray, box), reading):
+            if reads_right(line_gray):
                 redrawn.append(box)
                 continue
 
-        if not same_reading(read_text(enhanced_gray, box), reading):
+        if not reads_right(enhanced_gray):
             restored.append(box)
 
     if redrawn:
