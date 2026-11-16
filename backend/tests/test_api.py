@@ -136,6 +136,16 @@ def test_status_when_realesrgan_is_missing(monkeypatch):
     }
 
 
+def test_routes_also_answer_under_api(monkeypatch):
+    # Vercel passes /api/status on as is
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: False)
+    monkeypatch.setattr(main, "background_available", lambda: False)
+
+    assert client.get("/api/status").status_code == 200
+    assert client.post("/api/process").status_code == 422
+    assert client.get("/apiary").status_code == 404
+
+
 def test_status_reports_the_upload_limit_on_vercel(monkeypatch):
     monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 4_000_000)
 
