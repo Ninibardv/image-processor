@@ -23,7 +23,28 @@ from PIL import (
     UnidentifiedImageError,
 )
 
+class StripApiPrefix:
+    """Serve /api/process as /process.
+
+    The Vite dev proxy and the desktop app remove /api before a request
+    gets here; Vercel passes the public path on unchanged.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope["path"]
+
+            if path == "/api" or path.startswith("/api/"):
+                scope = {**scope, "path": path[len("/api"):] or "/"}
+
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(title="Image Studio API")
+app.add_middleware(StripApiPrefix)
 
 # Shows up in the uvicorn console output
 logger = logging.getLogger("uvicorn.error")

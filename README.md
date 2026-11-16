@@ -136,8 +136,8 @@ Ctrl+C stops both.
 
 `vercel.json` deploys the web app and the backend as one Vercel project
 with two services: `frontend` (the Vite build) at `/`, and `backend` (the
-FastAPI app) at `/api`, with the `/api` prefix removed before FastAPI sees
-the path, as in `npm run dev`. The backend's build runs `setup_tools.py`,
+FastAPI app) at `/api`. Vercel passes the full path (`/api/process`) on,
+so the backend answers both with and without the `/api` prefix. The backend's build runs `setup_tools.py`,
 which downloads the background removal model; Real-ESRGAN has no Linux
 build and needs a GPU, so AI Enhance online uses the basic upscaler.
 
