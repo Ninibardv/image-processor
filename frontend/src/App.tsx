@@ -9,6 +9,7 @@ import {
 } from "./api";
 import { describeEngine } from "./engine";
 import { parseDimension, pastedFile, suggestFilename } from "./files";
+import { backgroundWarning, isOnline, realesrganWarning } from "./notices";
 import { chooseSaveLocation, saveImage } from "./save";
 import { fitUpload } from "./upload";
 import "./App.css";
@@ -25,15 +26,16 @@ const levels: {
   { value: "natural", title: "Natural", description: "Light correction" },
   { value: "balanced", title: "Balanced", description: "Recommended" },
   { value: "strong", title: "Strong", description: "Extra sharpness" },
-  { value: "ai", title: "AI Enhance", description: "AI 4× upscaling" },
+  { value: "ai", title: "AI", description: "AI 4× upscaling, slower" },
 ];
+const OFF_DESCRIPTION = "Resized only, no correction";
 const formats: {
   value: OutputFormat;
   title: string;
   description: string;
 }[] = [
   { value: "webp", title: "WebP", description: "Smaller file" },
-  { value: "png", title: "PNG", description: "Lossless, works everywhere" },
+  { value: "png", title: "PNG", description: "Lossless, opens everywhere" },
 ];
 
 function App() {
@@ -103,6 +105,7 @@ function App() {
   const heightPx = parseDimension(height);
   const validDimensions = widthPx !== null && heightPx !== null;
 
+  const online = isOnline(status);
   const backgroundInstalled = status?.removeBackground !== false;
   const transparent = removeBackground && backgroundInstalled;
 
@@ -219,315 +222,283 @@ function App() {
     }
   }
 
+  const levelDescription = enhance
+    ? levels.find((option) => option.value === level)?.description
+    : OFF_DESCRIPTION;
+  const formatDescription = formats.find(
+    (option) => option.value === format
+  )?.description;
+
   return (
     <main className="page">
       <section className="studio">
         <header className="heading">
-          <span className="eyebrow">THE DESIGN MALL / TOOLS</span>
           <h1>
             Image Studio<span className="heading-dot">.</span>
           </h1>
-          <p>Prepare and enhance product images for your catalog.</p>
+          <span className="eyebrow">THE DESIGN MALL / TOOLS</span>
         </header>
 
-        {/* Image Upload */}
-        <label
-          className={`upload ${dragging ? "dragging" : ""}`}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={(event) => {
-            const next = event.relatedTarget as Node | null;
-            if (!event.currentTarget.contains(next)) setDragging(false);
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragging(false);
+        <div className="workspace">
+          {/* Photo */}
+          <div className="photo-column">
+            <label
+              className={`upload ${dragging ? "dragging" : ""}`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={(event) => {
+                const next = event.relatedTarget as Node | null;
+                if (!event.currentTarget.contains(next)) setDragging(false);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragging(false);
 
-            // Dropping text instead of a file keeps the current image
-            const dropped = pastedFile(event.dataTransfer);
-            if (dropped) selectFile(dropped);
-          }}
-        >
-          {preview ? (
-            <img src={preview} alt="Selected product" />
-          ) : (
-            <div className="placeholder">
-              <span className="upload-icon">↑</span>
-              <strong>Upload product image</strong>
-              <small>Click, drop or paste · JPG, PNG or WebP · Maximum 10 MB</small>
-            </div>
-          )}
+                // Dropping text instead of a file keeps the current image
+                const dropped = pastedFile(event.dataTransfer);
+                if (dropped) selectFile(dropped);
+              }}
+            >
+              {preview ? (
+                <img src={preview} alt="Selected product" />
+              ) : (
+                <div className="placeholder">
+                  <span className="upload-icon">↑</span>
+                  <strong>Upload product image</strong>
+                  <small>Click, drop or paste · JPG, PNG or WebP · Maximum 10 MB</small>
+                </div>
+              )}
 
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="visually-hidden"
-            onChange={(event) => {
-              selectFile(event.target.files?.[0] ?? null);
-              event.target.value = "";
-            }}
-          />
-        </label>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="visually-hidden"
+                onChange={(event) => {
+                  selectFile(event.target.files?.[0] ?? null);
+                  event.target.value = "";
+                }}
+              />
+            </label>
 
-        {file && <p className="selected-file">{file.name}</p>}
-
-        {/* Filename */}
-        <div className="field">
-          <label htmlFor="filename">Output filename</label>
-          <input
-            id="filename"
-            type="text"
-            placeholder="e.g. CHAIR-102"
-            value={filename}
-            maxLength={85}
-            onChange={(event) => setFilename(event.target.value)}
-          />
-          <small>
-            {cleanName
-              ? `Final file: ${outputName}`
-              : "Choose a name for the saved file"}
-          </small>
-
-          {filename.trim() && !validName && (
-            <small className="validation">
-              Use English letters, numbers, - or _
-            </small>
-          )}
-        </div>
-
-        {/* File Format */}
-        <div className="field">
-          <span className="field-label" id="format-label">
-            File format
-          </span>
-          <div className="format-options" role="group" aria-labelledby="format-label">
-            {formats.map((option) => (
-              <button
-                type="button"
-                key={option.value}
-                className={`level-option ${
-                  format === option.value ? "active" : ""
-                }`}
-                onClick={() => setFormat(option.value)}
-                aria-pressed={format === option.value}
-              >
-                <strong>{option.title}</strong>
-                <small>{option.description}</small>
-              </button>
-            ))}
+            <p className="selected-file">
+              {file
+                ? `${file.name} · click the photo to choose another`
+                : "No photo chosen yet"}
+            </p>
           </div>
-        </div>
 
-        {/* Custom Dimensions */}
-        <section className="dimensions">
-          <div className="section-header">
-            <div>
-              <h3>Output Dimensions</h3>
-              <p>Choose your preferred image size</p>
+          {/* Settings */}
+          <div className="settings-panel">
+            <div className="field">
+              <label htmlFor="filename">File name</label>
+              <input
+                id="filename"
+                type="text"
+                placeholder="e.g. CHAIR-102"
+                value={filename}
+                maxLength={85}
+                onChange={(event) => setFilename(event.target.value)}
+              />
+              {filename.trim() && !validName ? (
+                <small className="validation">
+                  Use English letters, numbers, - or _
+                </small>
+              ) : (
+                <small>
+                  {cleanName
+                    ? `Saved as ${outputName}`
+                    : "Choose a name for the saved file"}
+                </small>
+              )}
+            </div>
+
+            <div className="field-row">
+              <div className="field">
+                <span className="field-label" id="size-label">
+                  Size (px)
+                </span>
+                <div className="size-inputs" role="group" aria-labelledby="size-label">
+                  <input
+                    id="width"
+                    type="number"
+                    min="200"
+                    max="3000"
+                    step="1"
+                    value={width}
+                    onChange={(event) => setWidth(event.target.value)}
+                    aria-label="Width in pixels"
+                  />
+                  <span aria-hidden="true">×</span>
+                  <input
+                    id="height"
+                    type="number"
+                    min="200"
+                    max="3000"
+                    step="1"
+                    value={height}
+                    onChange={(event) => setHeight(event.target.value)}
+                    aria-label="Height in pixels"
+                  />
+                  <button
+                    type="button"
+                    className="reset-button"
+                    onClick={() => {
+                      setWidth(String(DEFAULT_WIDTH));
+                      setHeight(String(DEFAULT_HEIGHT));
+                    }}
+                    aria-label={`Reset to ${DEFAULT_WIDTH} × ${DEFAULT_HEIGHT}`}
+                    title={`Reset to ${DEFAULT_WIDTH} × ${DEFAULT_HEIGHT}`}
+                  >
+                    ↻
+                  </button>
+                </div>
+              </div>
+
+              <div className="field">
+                <span className="field-label" id="format-label">
+                  Format
+                </span>
+                <div className="segmented" role="group" aria-labelledby="format-label">
+                  {formats.map((option) => (
+                    <button
+                      type="button"
+                      key={option.value}
+                      className={format === option.value ? "active" : ""}
+                      onClick={() => setFormat(option.value)}
+                      aria-pressed={format === option.value}
+                    >
+                      {option.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {validDimensions ? (
+              <small className="hint">
+                200–3000 px · {format === "png" ? "PNG" : "WebP"}: {formatDescription}
+              </small>
+            ) : (
+              <small className="hint validation">
+                Enter whole numbers between 200 and 3000.
+              </small>
+            )}
+
+            <div className="toggle-row">
+              <div>
+                <span className="field-label">Remove Background</span>
+                <small>Cut out the product, save it transparent</small>
+              </div>
+
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={transparent}
+                  disabled={!backgroundInstalled}
+                  onChange={(event) =>
+                    setRemoveBackground(event.target.checked)
+                  }
+                  aria-label="Remove background"
+                />
+                <span className="switch-slider" />
+              </label>
+            </div>
+
+            <div className="field">
+              <span className="field-label" id="enhancement-label">
+                Enhancement
+              </span>
+              <div
+                className="segmented"
+                role="group"
+                aria-labelledby="enhancement-label"
+              >
+                <button
+                  type="button"
+                  className={!enhance ? "active" : ""}
+                  onClick={() => setEnhance(false)}
+                  aria-pressed={!enhance}
+                >
+                  Off
+                </button>
+                {levels.map((option) => {
+                  const active = enhance && level === option.value;
+
+                  return (
+                    <button
+                      type="button"
+                      key={option.value}
+                      className={active ? "active" : ""}
+                      onClick={() => {
+                        setEnhance(true);
+                        setLevel(option.value);
+                      }}
+                      aria-pressed={active}
+                    >
+                      {option.title}
+                    </button>
+                  );
+                })}
+              </div>
+              <small>{levelDescription}</small>
+            </div>
+
+            {enhance && level === "ai" && status?.sharpenText !== false && (
+              <div className="toggle-row">
+                <div>
+                  <span className="field-label">Sharpen Text &amp; Logos</span>
+                  <small>Finds text and redraws it cleanly</small>
+                </div>
+
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={sharpenText}
+                    onChange={(event) =>
+                      setSharpenText(event.target.checked)
+                    }
+                    aria-label="Sharpen text and logos"
+                  />
+                  <span className="switch-slider" />
+                </label>
+              </div>
+            )}
+
+            <div className="notices">
+              {!backgroundInstalled && (
+                <p className="ai-warning" role="status">
+                  {backgroundWarning(online)}
+                </p>
+              )}
+
+              {enhance && level === "ai" && status?.realesrgan === false && (
+                <p className="ai-warning" role="status">
+                  {realesrganWarning(online)}
+                </p>
+              )}
+
+              {error && <p className="error" role="alert">{error}</p>}
+
+              {engine && !loading && (
+                <p className="result-note" role="status">
+                  {describeEngine(engine)}
+                </p>
+              )}
             </div>
 
             <button
               type="button"
-              className="reset-button"
-              onClick={() => {
-                setWidth(String(DEFAULT_WIDTH));
-                setHeight(String(DEFAULT_HEIGHT));
-              }}
+              className="generate"
+              disabled={!file || !validName || !validDimensions || loading}
+              onClick={generateImage}
             >
-              ↻ Reset
+              {loading
+                ? `Processing image... ${elapsed}s`
+                : "Generate & Save ↓"}
             </button>
           </div>
-
-          <div className="dimension-fields">
-            <div className="field">
-              <label htmlFor="width">Width (px)</label>
-              <input
-                id="width"
-                type="number"
-                min="200"
-                max="3000"
-                step="1"
-                value={width}
-                onChange={(event) => setWidth(event.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="height">Height (px)</label>
-              <input
-                id="height"
-                type="number"
-                min="200"
-                max="3000"
-                step="1"
-                value={height}
-                onChange={(event) => setHeight(event.target.value)}
-              />
-            </div>
-          </div>
-
-          <p className="dimension-hint">
-            Default: 3000 × 3000 px · Allowed: 200–3000 px
-          </p>
-
-          {!validDimensions && (
-            <p className="validation">
-              Enter whole numbers between 200 and 3000.
-            </p>
-          )}
-        </section>
-
-        {/* Background */}
-        <section className="background-option">
-          <div className="enhancement-heading">
-            <div>
-              <h3>Remove Background</h3>
-              <p>Cut out the product and save it transparent</p>
-            </div>
-
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={transparent}
-                disabled={!backgroundInstalled}
-                onChange={(event) =>
-                  setRemoveBackground(event.target.checked)
-                }
-                aria-label="Remove background"
-              />
-              <span className="switch-slider" />
-            </label>
-          </div>
-
-          {!backgroundInstalled && (
-            <p className="ai-warning" role="status">
-              Background removal isn't installed. To install it, start
-              Image Studio with its launcher while online, or run npm run
-              setup.
-            </p>
-          )}
-        </section>
-
-        {/* Image Enhancement */}
-        <section className="enhancement">
-          <div className="enhancement-heading">
-            <div>
-              <h3>Image Enhancement</h3>
-              <p>Improve image quality and clarity</p>
-            </div>
-
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={enhance}
-                onChange={(event) =>
-                  setEnhance(event.target.checked)
-                }
-                aria-label="Enable image enhancement"
-              />
-              <span className="switch-slider" />
-            </label>
-          </div>
-
-          {enhance && (
-            <>
-              <div className="enhancement-options">
-                {levels.map((option) => (
-                  <button
-                    type="button"
-                    key={option.value}
-                    className={`level-option ${
-                      level === option.value ? "active" : ""
-                    }`}
-                    onClick={() => setLevel(option.value)}
-                    aria-pressed={level === option.value}
-                  >
-                    <strong>{option.title}</strong>
-                    <small>{option.description}</small>
-                  </button>
-                ))}
-              </div>
-
-              {level === "ai" && (
-                <div className="ai-notice">
-                  <span>✦</span>
-                  <p>
-                    AI Enhance uses a neural network to upscale
-                    your image 4× before exporting. This may
-                    take longer to process.
-                  </p>
-                </div>
-              )}
-
-              {level === "ai" && status?.realesrgan === false && (
-                <p className="ai-warning" role="status">
-                  Real-ESRGAN isn't installed, so AI Enhance will use the
-                  basic 2× upscaler. To install it, start Image Studio
-                  with its launcher while online, or run npm run setup.
-                </p>
-              )}
-
-              {level === "ai" && status?.sharpenText !== false && (
-                <div className="sharpen-text">
-                  <div className="enhancement-heading">
-                    <div>
-                      <h3>Sharpen Text &amp; Logos</h3>
-                      <p>Finds text automatically and redraws it cleanly</p>
-                    </div>
-
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={sharpenText}
-                        onChange={(event) =>
-                          setSharpenText(event.target.checked)
-                        }
-                        aria-label="Sharpen text and logos"
-                      />
-                      <span className="switch-slider" />
-                    </label>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </section>
-
-        {/* Output Summary */}
-        <div className="settings">
-          <span>
-            {validDimensions
-              ? `${widthPx} × ${heightPx} px`
-              : "Invalid dimensions"}
-          </span>
-          <span>
-            {transparent ? "Transparent background" : "White background"}
-          </span>
-          <span>{format === "png" ? "PNG" : "WebP"}</span>
         </div>
-
-        {error && <p className="error" role="alert">{error}</p>}
-
-        <button
-          type="button"
-          className="generate"
-          disabled={!file || !validName || !validDimensions || loading}
-          onClick={generateImage}
-        >
-          {loading
-            ? `Processing image... ${elapsed}s`
-            : "Generate & Save ↓"}
-        </button>
-
-        {engine && !loading && (
-          <p className="result-note" role="status">
-            {describeEngine(engine)}
-          </p>
-        )}
-
-        <p className="footer-note">Product images, simplified.</p>
       </section>
     </main>
   );
