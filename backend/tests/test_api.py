@@ -432,22 +432,74 @@ def test_text_ocr_cannot_read_comes_from_the_original(monkeypatch):
         ORIGINAL_GRAY: "i",
         REALESRGAN_GRAY: "x",
         LINE_GRAY: "o",
-    }, WORD_BOX)
+    })
 
     assert found
-    assert result.getpixel(centre(WORD_BOX)) == (255, 255, 255)
+    assert result.getpixel(centre(TEXT_BOX)) == (255, 255, 255)
 
 
-def test_a_short_word_must_read_exactly_the_same(monkeypatch):
-    # "Stop" redrawn as "Slop" is one letter off, but it's a wrong word
+def test_the_line_model_must_read_exactly_the_same(monkeypatch):
+    # The line model redrew "Stop" as "Slop": one letter off, but a wrong
+    # word. Real-ESRGAN's own version read right and stays
     result, found = lettering(monkeypatch, {
         ORIGINAL_GRAY: "stop",
-        REALESRGAN_GRAY: "slop",
+        REALESRGAN_GRAY: "stop",
         LINE_GRAY: "slop",
     }, WORD_BOX)
 
+    assert not found
+    assert result.getpixel(centre(WORD_BOX)) == (255, 0, 0)
+
+
+def test_small_text_must_read_exactly_the_same(monkeypatch):
+    # 6 px tall: "6.5x150" drawn as "6.6x150"
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "65x150",
+        REALESRGAN_GRAY: "66x150",
+        LINE_GRAY: "66x150",
+    })
+
     assert found
-    assert result.getpixel(centre(WORD_BOX)) == (255, 255, 255)
+    assert result.getpixel(centre(TEXT_BOX)) == (255, 255, 255)
+
+
+def test_large_text_may_differ_by_one_misread(monkeypatch):
+    # A YATO logo 20 px tall: OCR read the original "yarc" and the AI's
+    # crisp version "yatc", misreading both
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "yarc",
+        REALESRGAN_GRAY: "yatc",
+        LINE_GRAY: "yatc",
+    }, WORD_BOX)
+
+    assert not found
+    assert result.getpixel(centre(WORD_BOX)) == (255, 0, 0)
+
+
+def test_a_large_box_ocr_cannot_read_is_not_text(monkeypatch):
+    # Text 20 px tall would read; a detector false alarm on the ball ends
+    # of hex keys doesn't, and was made blurry
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "i",
+        REALESRGAN_GRAY: "i",
+        LINE_GRAY: "i",
+    }, WORD_BOX)
+
+    assert not found
+    assert result.getpixel(centre(WORD_BOX)) == (255, 0, 0)
+
+
+def test_a_sliver_is_not_text(monkeypatch):
+    sliver = np.array([[40, 50], [40, 42], [360, 42], [360, 50]], np.int32)
+
+    result, found = lettering(monkeypatch, {
+        ORIGINAL_GRAY: "4",
+        REALESRGAN_GRAY: "i",
+        LINE_GRAY: "i",
+    }, sliver)
+
+    assert not found
+    assert result.getpixel((200, 46)) == (255, 0, 0)
 
 
 LONG_LINE = np.array([[0, 64], [0, 40], [400, 40], [400, 64]], np.int32)

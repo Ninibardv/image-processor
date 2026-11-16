@@ -147,6 +147,13 @@ TEXT_READ_PIECE_ASPECT = 4
 # the same (the reader misreads the odd letter of a long line); a short
 # word must read exactly the same: "Stop" drawn as "Slop" is wrong
 TEXT_READ_CHARS_PER_MISREAD = 6
+# Text at least this tall in the original (px) reads easily: a box this
+# big OCR can't read isn't text, and Real-ESRGAN's version of a word of
+# four or more letters may differ by one more misread (OCR read a YATO
+# logo "yarc" in the photo and "yatc" in the AI's crisp version)
+TEXT_READABLE_HEIGHT = 20
+# A detected box thinner than this (px in the original) isn't text
+TEXT_MIN_HEIGHT = 3
 
 # IS-Net cut-out model (rembg's isnet-general-use), downloaded by
 # npm run setup: at 179 MB it is too big for git
@@ -573,8 +580,9 @@ def read_text(gray: np.ndarray, box, confidence=False):
     return "".join(text), float(chances[characters].mean()) if characters.any() else 0.0
 
 
-def same_reading(first: str, second: str):
-    """Whether two OCR readings say the same, allowing for misreads."""
+def same_reading(first: str, second: str, extra=0):
+    """Whether two OCR readings say the same, allowing for misreads, and
+    extra more in a word of four or more letters."""
     rows, columns = len(first) + 1, len(second) + 1
     distance = list(range(columns))
 
@@ -591,7 +599,12 @@ def same_reading(first: str, second: str):
             previous = current
 
     longest = max(len(first), len(second))
-    return distance[-1] <= (longest - 1) // TEXT_READ_CHARS_PER_MISREAD
+    allowed = (longest - 1) // TEXT_READ_CHARS_PER_MISREAD
+
+    if longest >= 4:
+        allowed += extra
+
+    return distance[-1] <= allowed
 
 
 def best_reading(gray: np.ndarray, box):
@@ -689,21 +702,30 @@ def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
     redrawn, restored = [], []
 
     for box in boxes:
+        height = min(cv2.minAreaRect(box)[1]) / scale
+
+        if height < TEXT_MIN_HEIGHT:
+            continue
+
         # What the original says, piece by piece, read the right way round
         readings = [best_reading(faithful_gray, piece) for piece in reading_pieces(box)]
 
         if any(len(text) < TEXT_READ_MIN_LENGTH for text, _ in readings):
-            restored.append(box)
+            # Too small to read: no telling whether the AI got it right.
+            # Something big that doesn't read isn't text at all
+            if height < TEXT_READABLE_HEIGHT:
+                restored.append(box)
+
             continue
 
-        def reads_right(image_gray):
+        def reads_right(image_gray, extra=0):
             return all(
-                same_reading(read_text(image_gray, turned), text)
+                same_reading(read_text(image_gray, turned), text, extra)
                 for text, turned in readings
             )
 
         if (
-            min(cv2.minAreaRect(box)[1]) / scale >= SMALL_TEXT_HEIGHT
+            height >= SMALL_TEXT_HEIGHT
             and realesrgan_available(REALESRGAN_LINE_MODEL)
         ):
             if line is None:
@@ -718,7 +740,9 @@ def sharpen_lettering(original: Image.Image, enhanced: Image.Image):
                 redrawn.append(box)
                 continue
 
-        if not reads_right(enhanced_gray):
+        if not reads_right(
+            enhanced_gray, 1 if height >= TEXT_READABLE_HEIGHT else 0
+        ):
             restored.append(box)
 
     if redrawn:
