@@ -30,7 +30,7 @@ describe("realesrganWarning", () => {
   });
 
   it("points online users to the desktop app instead", () => {
-    expect(realesrganWarning(true)).toContain("desktop app");
+    expect(realesrganWarning(true)).toContain("დესკტოპ აპლიკაცია");
     expect(realesrganWarning(true)).not.toContain("npm run setup");
   });
 });
@@ -41,7 +41,7 @@ describe("backgroundWarning", () => {
   });
 
   it("says it's unavailable online, with no setup steps", () => {
-    expect(backgroundWarning(true)).toContain("isn't available online");
+    expect(backgroundWarning(true)).toContain("ონლაინ ვერსიაში ახლა მიუწვდომელია");
     expect(backgroundWarning(true)).not.toContain("npm run setup");
   });
 });

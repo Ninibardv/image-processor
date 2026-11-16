@@ -683,13 +683,13 @@ async def process_image(
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name):
         raise HTTPException(
             status_code=400,
-            detail="Use English letters, numbers, - or _",
+            detail="გამოიყენე ლათინური ასოები, ციფრები, - ან _",
         )
 
     if not (200 <= width <= 3000 and 200 <= height <= 3000):
         raise HTTPException(
             status_code=400,
-            detail="Dimensions must be between 200 and 3000 px",
+            detail="ზომა 200-დან 3000 px-მდე უნდა იყოს",
         )
 
     if enhancement_level not in (
@@ -698,13 +698,13 @@ async def process_image(
     ):
         raise HTTPException(
             status_code=400,
-            detail="Invalid enhancement level",
+            detail="გაუმჯობესების უცნობი დონე",
         )
 
     if output_format not in OUTPUT_FORMATS:
         raise HTTPException(
             status_code=400,
-            detail="Output format must be webp or png",
+            detail="ფორმატი webp ან png უნდა იყოს",
         )
 
     save_format, media_type, extension = OUTPUT_FORMATS[output_format]
@@ -713,8 +713,8 @@ async def process_image(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Background removal isn't installed. "
-                "Run npm run setup while online."
+                "ფონის მოშორება დაყენებული არ არის. "
+                "ინტერნეტთან კავშირისას გაუშვი npm run setup."
             ),
         )
 
@@ -730,7 +730,7 @@ async def process_image(
     }:
         raise HTTPException(
             status_code=400,
-            detail="Unsupported image format",
+            detail="ფოტოს ეს ფორმატი არ გამოდგება",
         )
 
     try:
@@ -739,7 +739,7 @@ async def process_image(
         if len(data) > MAX_FILE_SIZE:
             raise HTTPException(
                 status_code=413,
-                detail="Maximum image size is 10 MB",
+                detail="ფოტო 10 MB-ზე მეტი არ უნდა იყოს",
             )
 
         with Image.open(BytesIO(data)) as original:
@@ -758,7 +758,7 @@ async def process_image(
             except cv2.error as error:
                 raise HTTPException(
                     status_code=503,
-                    detail=f"Background removal failed: {error}",
+                    detail=f"ფონის მოშორება ვერ მოხერხდა: {error}",
                 )
 
             box = product_box(cutout)
@@ -767,8 +767,8 @@ async def process_image(
                 raise HTTPException(
                     status_code=422,
                     detail=(
-                        "No product found to cut out. Turn off "
-                        "Remove background and try again."
+                        "ამოსაჭრელი პროდუქტი ვერ მოიძებნა. გამორთე "
+                        "ფონის მოშორება და სცადე თავიდან."
                     ),
                 )
 
@@ -816,7 +816,7 @@ async def process_image(
                 except (cv2.error, RuntimeError) as error:
                     raise HTTPException(
                         status_code=503,
-                        detail=f"AI enhancement failed: {error}",
+                        detail=f"AI გაუმჯობესება ვერ მოხერხდა: {error}",
                     )
             else:
                 image = standard_enhance(
@@ -902,7 +902,7 @@ async def process_image(
     ):
         raise HTTPException(
             status_code=400,
-            detail="Invalid image",
+            detail="ფოტო დაზიანებულია ან ვერ იკითხება",
         )
 
     finally:

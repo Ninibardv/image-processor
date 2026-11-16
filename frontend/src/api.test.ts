@@ -100,14 +100,14 @@ describe("processImage", () => {
   it("explains an upload Vercel refused as too large", async () => {
     mockFetch(new Response("Request Entity Too Large", { status: 413 }));
 
-    await expect(processImage(options)).rejects.toThrow("too large to upload");
+    await expect(processImage(options)).rejects.toThrow("ძალიან დიდია");
   });
 
   it("falls back to a generic error message", async () => {
     mockFetch(new Response("Internal Server Error", { status: 500 }));
 
     await expect(processImage(options)).rejects.toThrow(
-      "Image processing failed."
+      "ფოტოს დამუშავება ვერ მოხერხდა."
     );
   });
 });

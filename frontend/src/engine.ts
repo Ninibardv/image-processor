@@ -1,14 +1,14 @@
 // Wording for the X-AI-Engine header the backend sends with AI results
 const ENGINE_LABELS: Record<string, string> = {
-  realesrgan: "Enhanced with Real-ESRGAN (AI 4×).",
+  realesrgan: "გაუმჯობესდა Real-ESRGAN-ით (AI 4×).",
   "realesrgan+lettering":
-    "Enhanced with Real-ESRGAN (AI 4×), text sharpened.",
+    "გაუმჯობესდა Real-ESRGAN-ით (AI 4×), ტექსტი გამკვეთრდა.",
   fsrcnn:
-    "Enhanced with the basic 2× upscaler because Real-ESRGAN wasn't available.",
+    "გაუმჯობესდა მარტივი 2× გამადიდებლით, რადგან Real-ESRGAN ხელმისაწვდომი არ იყო.",
   "not-needed":
-    "The photo is already large enough, so it was sharpened without AI upscaling, which would blur fine text and logos.",
+    "ფოტო უკვე საკმარისად დიდია, ამიტომ AI გადიდების გარეშე გამკვეთრდა: AI წვრილ ტექსტსა და ლოგოებს გაბუნდოვნებდა.",
 };
 
 export function describeEngine(engine: string): string {
-  return ENGINE_LABELS[engine] ?? `Enhanced with ${engine}.`;
+  return ENGINE_LABELS[engine] ?? `გაუმჯობესდა: ${engine}.`;
 }

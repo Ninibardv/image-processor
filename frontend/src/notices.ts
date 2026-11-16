@@ -7,12 +7,12 @@ export function isOnline(status: ServerStatus | null): boolean {
 
 export function realesrganWarning(online: boolean): string {
   return online
-    ? "The online version has no graphics card for Real-ESRGAN, so AI Enhance uses the basic 2× upscaler. For full AI quality, use the desktop app."
-    : "Real-ESRGAN isn't installed, so AI Enhance will use the basic 2× upscaler. To install it, start Image Studio with its launcher while online, or run npm run setup.";
+    ? "ონლაინ ვერსიას Real-ESRGAN-ისთვის ვიდეობარათი არ აქვს, ამიტომ AI გაუმჯობესება მარტივ 2× გამადიდებელს იყენებს. სრული AI ხარისხისთვის გამოიყენე დესკტოპ აპლიკაცია."
+    : "Real-ESRGAN დაყენებული არ არის, ამიტომ AI გაუმჯობესება მარტივ 2× გამადიდებელს გამოიყენებს. დასაყენებლად ინტერნეტთან კავშირისას გახსენი Image Studio მისი launcher-ით, ან გაუშვი npm run setup.";
 }
 
 export function backgroundWarning(online: boolean): string {
   return online
-    ? "Background removal isn't available online right now."
-    : "Background removal isn't installed. To install it, start Image Studio with its launcher while online, or run npm run setup.";
+    ? "ფონის მოშორება ონლაინ ვერსიაში ახლა მიუწვდომელია."
+    : "ფონის მოშორება დაყენებული არ არის. დასაყენებლად ინტერნეტთან კავშირისას გახსენი Image Studio მისი launcher-ით, ან გაუშვი npm run setup.";
 }

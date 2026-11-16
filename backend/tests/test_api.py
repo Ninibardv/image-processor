@@ -65,14 +65,14 @@ def test_process_rejects_unknown_output_format():
     response = process(output_format="gif")
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "Output format must be webp or png"
+    assert response.json()["detail"] == "ფორმატი webp ან png უნდა იყოს"
 
 
 def test_process_rejects_invalid_filename():
     response = process(filename="bad name!")
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "Use English letters, numbers, - or _"
+    assert response.json()["detail"] == "გამოიყენე ლათინური ასოები, ციფრები, - ან _"
 
 
 def test_ai_falls_back_to_fsrcnn_when_realesrgan_fails(monkeypatch):
@@ -354,7 +354,7 @@ def test_remove_background_without_a_product(monkeypatch):
     response = process(remove_background="true")
 
     assert response.status_code == 422
-    assert "No product found" in response.json()["detail"]
+    assert "პროდუქტი ვერ მოიძებნა" in response.json()["detail"]
 
 
 def test_remove_background_when_the_model_is_missing(monkeypatch):

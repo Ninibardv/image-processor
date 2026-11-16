@@ -36,7 +36,7 @@ describe("shrinkToFit", () => {
 
   it("gives up on a photo that never fits", async () => {
     await expect(shrinkToFit(async () => blobOf(1000), 10)).rejects.toThrow(
-      "too large to upload"
+      "ძალიან დიდია"
     );
   });
 });
