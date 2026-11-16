@@ -116,6 +116,13 @@ TEXT_MODEL_PATH = (
     / "text_detection_en_ppocrv3_2023may.onnx"
 )
 TEXT_DETECT_SIDE = 1920
+# The second text search looks at tiles enlarged this much, overlapping by
+# this many pixels of the photo so a short label is whole in one of them
+TEXT_DETECT_ZOOM = 2
+TEXT_DETECT_OVERLAP = 256
+# Tiles whose darkest and brightest pixels differ by less than this are
+# skipped: even faint lettering stands out more than photo noise
+TEXT_TILE_FLAT = 16
 TEXT_MIN_CONFIDENCE = 0.6
 # Text shorter than this in the original photo (px) is too small for the
 # line model, which invents letter shapes there
@@ -367,25 +374,19 @@ def fsrcnn_upscale(image: Image.Image):
     )
 
 
-def detect_text(image: Image.Image):
-    """Return a quadrilateral for each piece of text found."""
+def detect_boxes(image: Image.Image, size):
+    """Text boxes the detector finds in image, run at size, with their
+    confidence."""
     global _text_model
 
-    bgr = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
-
-    # The network needs sides that are multiples of 32
-    ratio = TEXT_DETECT_SIDE / max(image.size)
-    size = (
-        max(32, round(image.width * ratio / 32) * 32),
-        max(32, round(image.height * ratio / 32) * 32),
-    )
+    bgr = cv2.cvtColor(np.array(image.convert("RGB")), cv2.COLOR_RGB2BGR)
 
     with _ai_lock:
         if _text_model is None:
             model = cv2.dnn.TextDetectionModel_DB(str(TEXT_MODEL_PATH))
             model.setBinaryThreshold(0.3)
             model.setPolygonThreshold(0.5)
-            model.setMaxCandidates(200)
+            model.setMaxCandidates(500)
             model.setUnclipRatio(2.0)
             _text_model = model
 
@@ -399,10 +400,96 @@ def detect_text(image: Image.Image):
         boxes, confidences = _text_model.detect(bgr)
 
     return [
-        np.array(box, dtype=np.int32)
+        (np.array(box, dtype=np.float32), confidence)
         for box, confidence in zip(boxes, confidences)
         if confidence >= TEXT_MIN_CONFIDENCE
     ]
+
+
+def multiple_of_32(value):
+    # The network needs sides that are multiples of 32
+    return max(32, round(value / 32) * 32)
+
+
+def detect_text(image: Image.Image):
+    """Return a quadrilateral for each piece of text found.
+
+    Two passes: the whole photo shrunk to TEXT_DETECT_SIDE, which keeps
+    big logos in one piece, and tiles enlarged TEXT_DETECT_ZOOM times,
+    which finds small faint lettering the first pass misses (mode labels
+    on a Midea panel, whose letters the AI then invented unchecked)."""
+    ratio = TEXT_DETECT_SIDE / max(image.size)
+    found = [
+        (box / np.float32([
+            multiple_of_32(image.width * ratio) / image.width,
+            multiple_of_32(image.height * ratio) / image.height,
+        ]))
+        for box, _ in detect_boxes(
+            image,
+            (
+                multiple_of_32(image.width * ratio),
+                multiple_of_32(image.height * ratio),
+            ),
+        )
+    ]
+
+    zoom = TEXT_DETECT_ZOOM
+    tile = TEXT_DETECT_SIDE // zoom
+    step = tile - TEXT_DETECT_OVERLAP
+    gray = np.asarray(image.convert("L"), dtype=np.float32)
+    small = []
+
+    for top in range(0, max(1, image.height - TEXT_DETECT_OVERLAP), step):
+        for left in range(0, max(1, image.width - TEXT_DETECT_OVERLAP), step):
+            # A flat tile, such as plain backdrop, holds no text
+            if np.ptp(gray[top:top + tile, left:left + tile]) < TEXT_TILE_FLAT:
+                continue
+
+            crop = image.crop((
+                left,
+                top,
+                min(image.width, left + tile),
+                min(image.height, top + tile),
+            ))
+            size = (
+                multiple_of_32(crop.width * zoom),
+                multiple_of_32(crop.height * zoom),
+            )
+            enlarged = crop.resize(size, Image.Resampling.LANCZOS)
+            scale = np.float32([crop.width / size[0], crop.height / size[1]])
+
+            for box, confidence in detect_boxes(enlarged, size):
+                small.append(
+                    (box * scale + np.float32([left, top]), confidence)
+                )
+
+    # Small text the whole-photo pass missed, each piece once (tiles
+    # overlap): a box mostly inside one already kept is the same text
+    def rect(box):
+        x, y, width, height = cv2.boundingRect(np.int32(box))
+        return x, y, x + width, y + height
+
+    def mostly_inside(box, others):
+        x0, y0, x1, y1 = rect(box)
+        area = max(1, (x1 - x0) * (y1 - y0))
+
+        for other in others:
+            ox0, oy0, ox1, oy1 = rect(other)
+            overlap = (
+                max(0, min(x1, ox1) - max(x0, ox0))
+                * max(0, min(y1, oy1) - max(y0, oy0))
+            )
+
+            if overlap >= area * 0.5:
+                return True
+
+        return False
+
+    for box, _ in sorted(small, key=lambda item: -item[1]):
+        if not mostly_inside(box, found):
+            found.append(box)
+
+    return [np.round(box).astype(np.int32) for box in found]
 
 
 def text_mask(size, boxes):

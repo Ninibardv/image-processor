@@ -476,6 +476,36 @@ def test_vertical_text_is_read_the_right_way_round():
     assert main.best_reading(gray, box)[0] == "ronix"
 
 
+def test_detect_text_finds_tiny_faint_labels_and_whole_logos():
+    # A Midea air fryer's panel: faint 16 px mode labels missed when the
+    # photo is searched shrunk to 1920 px (so the AI's invented letters
+    # stayed), next to a logo that must stay one piece
+    if not main.TEXT_MODEL_PATH.is_file():
+        pytest.skip("text detection model not installed")
+
+    image = Image.new("RGB", (3600, 1600), (40, 40, 42))
+    draw = ImageDraw.Draw(image)
+    draw.text((400, 1000), "Midea", fill=(235, 235, 235),
+              font=ImageFont.load_default(size=180))
+    labels = ("AIR FRY", "GRILL", "DEHYDRATE", "BAKE", "ROAST", "BROIL")
+    for index, word in enumerate(labels):
+        draw.text((300 + index * 450, 300), word, fill=(120, 120, 122),
+                  font=ImageFont.load_default(size=16))
+
+    boxes = main.detect_text(image)
+    centres = [box.reshape(4, 2).mean(axis=0) for box in boxes]
+
+    found = sum(
+        any(abs(y - 310) < 20 and abs(x - (330 + index * 450)) < 120
+            for x, y in centres)
+        for index in range(len(labels))
+    )
+    widths = [np.ptp(box.reshape(4, 2)[:, 0]) for box in boxes]
+
+    assert found >= len(labels) - 1
+    assert max(widths) > 400
+
+
 def test_read_text_reads_a_word():
     if not main.text_reader_available():
         pytest.skip("text reader model not installed")
