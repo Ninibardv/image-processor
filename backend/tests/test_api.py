@@ -25,6 +25,37 @@ def process(**fields):
     )
 
 
+def product_width(response):
+    """Width of the non-white part of a white-background result."""
+    with Image.open(BytesIO(response.content)) as result:
+        rgb = np.asarray(result.convert("RGB")).astype(int)
+    columns = np.nonzero((rgb < 240).any(axis=2).any(axis=0))[0]
+    return columns.max() - columns.min() + 1
+
+
+def test_a_small_photo_still_fills_the_output(monkeypatch):
+    # A 64 px photo in a 1000 px output: the product is enlarged to 90%
+    # of the canvas, not left at its own size in the middle
+    response = process(
+        width="1000",
+        height="1000",
+        enhancement_level="balanced",
+    )
+
+    assert response.status_code == 200
+    assert 880 <= product_width(response) <= 910
+
+
+def test_ai_output_smaller_than_needed_still_fills_the_output(monkeypatch):
+    # 64 px enlarged 4× is 256 px, short of the 900 px the product needs
+    monkeypatch.setattr(main, "realesrgan_available", lambda *args: False)
+
+    response = process(width="1000", height="1000", enhancement_level="ai")
+
+    assert response.status_code == 200
+    assert 880 <= product_width(response) <= 910
+
+
 def test_process_returns_webp_at_requested_size():
     response = process(
         width="400",

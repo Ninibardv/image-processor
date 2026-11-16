@@ -953,11 +953,22 @@ async def process_image(
             if background is not None:
                 image = remove_fringe(image, background)
 
-        # Resize to selected output dimensions
-        image.thumbnail(
-            product_size,
-            Image.Resampling.LANCZOS,
+        # Fit the product to the selected size. Enlarge as well as shrink:
+        # thumbnail() only shrinks, which left the product of a small
+        # photo small in the middle of a 3000 px canvas
+        scale = min(
+            product_size[0] / image.width,
+            product_size[1] / image.height,
         )
+
+        if scale != 1:
+            image = image.resize(
+                (
+                    max(1, round(image.width * scale)),
+                    max(1, round(image.height * scale)),
+                ),
+                Image.Resampling.LANCZOS,
+            )
 
         if cutout is not None:
             image = tighten_edges(image)
