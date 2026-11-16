@@ -9,6 +9,7 @@ import {
 } from "./api";
 import { describeEngine } from "./engine";
 import { parseDimension, pastedFile, suggestFilename } from "./files";
+import { backgroundWarning, isOnline, realesrganWarning } from "./notices";
 import { chooseSaveLocation, saveImage } from "./save";
 import { fitUpload } from "./upload";
 import "./App.css";
@@ -22,18 +23,18 @@ const levels: {
   title: string;
   description: string;
 }[] = [
-  { value: "natural", title: "Natural", description: "Light correction" },
-  { value: "balanced", title: "Balanced", description: "Recommended" },
-  { value: "strong", title: "Strong", description: "Extra sharpness" },
-  { value: "ai", title: "AI Enhance", description: "AI 4× upscaling" },
+  { value: "natural", title: "ბუნებრივი", description: "მსუბუქი კორექცია" },
+  { value: "balanced", title: "დაბალანსებული", description: "რეკომენდებული" },
+  { value: "strong", title: "ძლიერი", description: "მეტი სიმკვეთრე" },
+  { value: "ai", title: "AI გაუმჯობესება", description: "AI-ით 4× გადიდება" },
 ];
 const formats: {
   value: OutputFormat;
   title: string;
   description: string;
 }[] = [
-  { value: "webp", title: "WebP", description: "Smaller file" },
-  { value: "png", title: "PNG", description: "Lossless, works everywhere" },
+  { value: "png", title: "PNG", description: "ხარისხის დანაკარგის გარეშე, ყველგან იხსნება" },
+  { value: "webp", title: "WebP", description: "უფრო მცირე ფაილი" },
 ];
 
 function App() {
@@ -49,7 +50,7 @@ function App() {
 
   const [sharpenText, setSharpenText] = useState(true);
   const [removeBackground, setRemoveBackground] = useState(false);
-  const [format, setFormat] = useState<OutputFormat>("webp");
+  const [format, setFormat] = useState<OutputFormat>("png");
   const previewUrl = useRef("");
   const suggestedName = useRef("");
   const [dragging, setDragging] = useState(false);
@@ -103,6 +104,7 @@ function App() {
   const heightPx = parseDimension(height);
   const validDimensions = widthPx !== null && heightPx !== null;
 
+  const online = isOnline(status);
   const backgroundInstalled = status?.removeBackground !== false;
   const transparent = removeBackground && backgroundInstalled;
 
@@ -124,13 +126,13 @@ function App() {
     }
 
     if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type)) {
-      setError("Please choose a JPG, PNG or WebP file.");
+      setError("აირჩიე JPG, PNG ან WebP ფაილი.");
       showFile(null);
       return;
     }
 
     if (selected.size > MAX_FILE_SIZE) {
-      setError("Maximum file size is 10 MB.");
+      setError("ფაილი 10 MB-ზე მეტი არ უნდა იყოს.");
       showFile(null);
       return;
     }
@@ -212,322 +214,305 @@ function App() {
       await saveImage(image, outputName, target);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Unexpected error."
+        err instanceof Error ? err.message : "მოულოდნელი შეცდომა."
       );
     } finally {
       setLoading(false);
     }
   }
 
+  const formatDescription = formats.find(
+    (option) => option.value === format
+  )?.description;
+
   return (
     <main className="page">
       <section className="studio">
         <header className="heading">
-          <span className="eyebrow">THE DESIGN MALL / TOOLS</span>
           <h1>
             Image Studio<span className="heading-dot">.</span>
           </h1>
-          <p>Prepare and enhance product images for your catalog.</p>
+          <span className="eyebrow">THE DESIGN MALL / TOOLS</span>
         </header>
 
-        {/* Image Upload */}
-        <label
-          className={`upload ${dragging ? "dragging" : ""}`}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={(event) => {
-            const next = event.relatedTarget as Node | null;
-            if (!event.currentTarget.contains(next)) setDragging(false);
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragging(false);
+        <div className="workspace">
+          {/* Photo */}
+          <div className="photo-column">
+            <label
+              className={`upload ${dragging ? "dragging" : ""}`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={(event) => {
+                const next = event.relatedTarget as Node | null;
+                if (!event.currentTarget.contains(next)) setDragging(false);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragging(false);
 
-            // Dropping text instead of a file keeps the current image
-            const dropped = pastedFile(event.dataTransfer);
-            if (dropped) selectFile(dropped);
-          }}
-        >
-          {preview ? (
-            <img src={preview} alt="Selected product" />
-          ) : (
-            <div className="placeholder">
-              <span className="upload-icon">↑</span>
-              <strong>Upload product image</strong>
-              <small>Click, drop or paste · JPG, PNG or WebP · Maximum 10 MB</small>
-            </div>
-          )}
-
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="visually-hidden"
-            onChange={(event) => {
-              selectFile(event.target.files?.[0] ?? null);
-              event.target.value = "";
-            }}
-          />
-        </label>
-
-        {file && <p className="selected-file">{file.name}</p>}
-
-        {/* Filename */}
-        <div className="field">
-          <label htmlFor="filename">Output filename</label>
-          <input
-            id="filename"
-            type="text"
-            placeholder="e.g. CHAIR-102"
-            value={filename}
-            maxLength={85}
-            onChange={(event) => setFilename(event.target.value)}
-          />
-          <small>
-            {cleanName
-              ? `Final file: ${outputName}`
-              : "Choose a name for the saved file"}
-          </small>
-
-          {filename.trim() && !validName && (
-            <small className="validation">
-              Use English letters, numbers, - or _
-            </small>
-          )}
-        </div>
-
-        {/* File Format */}
-        <div className="field">
-          <span className="field-label" id="format-label">
-            File format
-          </span>
-          <div className="format-options" role="group" aria-labelledby="format-label">
-            {formats.map((option) => (
-              <button
-                type="button"
-                key={option.value}
-                className={`level-option ${
-                  format === option.value ? "active" : ""
-                }`}
-                onClick={() => setFormat(option.value)}
-                aria-pressed={format === option.value}
-              >
-                <strong>{option.title}</strong>
-                <small>{option.description}</small>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Custom Dimensions */}
-        <section className="dimensions">
-          <div className="section-header">
-            <div>
-              <h3>Output Dimensions</h3>
-              <p>Choose your preferred image size</p>
-            </div>
-
-            <button
-              type="button"
-              className="reset-button"
-              onClick={() => {
-                setWidth(String(DEFAULT_WIDTH));
-                setHeight(String(DEFAULT_HEIGHT));
+                // Dropping text instead of a file keeps the current image
+                const dropped = pastedFile(event.dataTransfer);
+                if (dropped) selectFile(dropped);
               }}
             >
-              ↻ Reset
-            </button>
-          </div>
+              {preview ? (
+                <img src={preview} alt="არჩეული პროდუქტი" />
+              ) : (
+                <div className="placeholder">
+                  <span className="upload-icon">↑</span>
+                  <strong>ატვირთე პროდუქტის ფოტო</strong>
+                  <small>დააკლიკე, ჩააგდე ან ჩასვი · JPG, PNG ან WebP · მაქს. 10 MB</small>
+                </div>
+              )}
 
-          <div className="dimension-fields">
-            <div className="field">
-              <label htmlFor="width">Width (px)</label>
               <input
-                id="width"
-                type="number"
-                min="200"
-                max="3000"
-                step="1"
-                value={width}
-                onChange={(event) => setWidth(event.target.value)}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="visually-hidden"
+                onChange={(event) => {
+                  selectFile(event.target.files?.[0] ?? null);
+                  event.target.value = "";
+                }}
               />
-            </div>
-
-            <div className="field">
-              <label htmlFor="height">Height (px)</label>
-              <input
-                id="height"
-                type="number"
-                min="200"
-                max="3000"
-                step="1"
-                value={height}
-                onChange={(event) => setHeight(event.target.value)}
-              />
-            </div>
-          </div>
-
-          <p className="dimension-hint">
-            Default: 3000 × 3000 px · Allowed: 200–3000 px
-          </p>
-
-          {!validDimensions && (
-            <p className="validation">
-              Enter whole numbers between 200 and 3000.
-            </p>
-          )}
-        </section>
-
-        {/* Background */}
-        <section className="background-option">
-          <div className="enhancement-heading">
-            <div>
-              <h3>Remove Background</h3>
-              <p>Cut out the product and save it transparent</p>
-            </div>
-
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={transparent}
-                disabled={!backgroundInstalled}
-                onChange={(event) =>
-                  setRemoveBackground(event.target.checked)
-                }
-                aria-label="Remove background"
-              />
-              <span className="switch-slider" />
             </label>
-          </div>
 
-          {!backgroundInstalled && (
-            <p className="ai-warning" role="status">
-              Background removal isn't installed. To install it, start
-              Image Studio with its launcher while online, or run npm run
-              setup.
+            <p className="selected-file">
+              {file
+                ? `${file.name} · სხვის ასარჩევად ფოტოზე დააკლიკე`
+                : "ფოტო ჯერ არ არის არჩეული"}
             </p>
-          )}
-        </section>
-
-        {/* Image Enhancement */}
-        <section className="enhancement">
-          <div className="enhancement-heading">
-            <div>
-              <h3>Image Enhancement</h3>
-              <p>Improve image quality and clarity</p>
-            </div>
-
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={enhance}
-                onChange={(event) =>
-                  setEnhance(event.target.checked)
-                }
-                aria-label="Enable image enhancement"
-              />
-              <span className="switch-slider" />
-            </label>
           </div>
 
-          {enhance && (
-            <>
-              <div className="enhancement-options">
-                {levels.map((option) => (
-                  <button
-                    type="button"
-                    key={option.value}
-                    className={`level-option ${
-                      level === option.value ? "active" : ""
-                    }`}
-                    onClick={() => setLevel(option.value)}
-                    aria-pressed={level === option.value}
-                  >
-                    <strong>{option.title}</strong>
-                    <small>{option.description}</small>
-                  </button>
-                ))}
+          {/* Settings: the list scrolls when the window is short, the
+              button below it stays in view */}
+          <div className="settings-panel">
+            <div className="settings-list">
+              <div className="field">
+                <label htmlFor="filename">ფაილის სახელი</label>
+                <input
+                  id="filename"
+                  type="text"
+                  placeholder="მაგ. CHAIR-102"
+                  value={filename}
+                  maxLength={85}
+                  onChange={(event) => setFilename(event.target.value)}
+                />
+                {filename.trim() && !validName ? (
+                  <small className="validation">
+                    გამოიყენე ლათინური ასოები, ციფრები, - ან _
+                  </small>
+                ) : (
+                  <small>
+                    {cleanName
+                      ? `შეინახება როგორც ${outputName}`
+                      : "მიუთითე შესანახი ფაილის სახელი"}
+                  </small>
+                )}
               </div>
 
-              {level === "ai" && (
-                <div className="ai-notice">
-                  <span>✦</span>
-                  <p>
-                    AI Enhance uses a neural network to upscale
-                    your image 4× before exporting. This may
-                    take longer to process.
-                  </p>
+              <div className="field">
+                <span className="field-label" id="size-label">
+                  ზომა (px)
+                </span>
+                <div className="size-inputs" role="group" aria-labelledby="size-label">
+                  <input
+                    id="width"
+                    type="number"
+                    min="200"
+                    max="3000"
+                    step="1"
+                    value={width}
+                    onChange={(event) => setWidth(event.target.value)}
+                    aria-label="სიგანე პიქსელებში"
+                  />
+                  <span aria-hidden="true">×</span>
+                  <input
+                    id="height"
+                    type="number"
+                    min="200"
+                    max="3000"
+                    step="1"
+                    value={height}
+                    onChange={(event) => setHeight(event.target.value)}
+                    aria-label="სიმაღლე პიქსელებში"
+                  />
+                  <button
+                    type="button"
+                    className="reset-button"
+                    onClick={() => {
+                      setWidth(String(DEFAULT_WIDTH));
+                      setHeight(String(DEFAULT_HEIGHT));
+                    }}
+                    aria-label={`დაბრუნება ${DEFAULT_WIDTH} × ${DEFAULT_HEIGHT}-ზე`}
+                    title={`დაბრუნება ${DEFAULT_WIDTH} × ${DEFAULT_HEIGHT}-ზე`}
+                  >
+                    ↻
+                  </button>
                 </div>
-              )}
+                {validDimensions ? (
+                  <small>
+                    ნაგულისხმევი {DEFAULT_WIDTH} × {DEFAULT_HEIGHT} · დასაშვები 200–3000
+                  </small>
+                ) : (
+                  <small className="validation">
+                    შეიყვანე მთელი რიცხვი 200-დან 3000-მდე.
+                  </small>
+                )}
+              </div>
 
-              {level === "ai" && status?.realesrgan === false && (
-                <p className="ai-warning" role="status">
-                  Real-ESRGAN isn't installed, so AI Enhance will use the
-                  basic 2× upscaler. To install it, start Image Studio
-                  with its launcher while online, or run npm run setup.
-                </p>
-              )}
+              <div className="field">
+                <span className="field-label" id="format-label">
+                  ფორმატი
+                </span>
+                <div className="segmented" role="group" aria-labelledby="format-label">
+                  {formats.map((option) => (
+                    <button
+                      type="button"
+                      key={option.value}
+                      className={format === option.value ? "active" : ""}
+                      onClick={() => setFormat(option.value)}
+                      aria-pressed={format === option.value}
+                    >
+                      {option.title}
+                    </button>
+                  ))}
+                </div>
+                <small>{formatDescription}</small>
+              </div>
 
-              {level === "ai" && status?.sharpenText !== false && (
-                <div className="sharpen-text">
-                  <div className="enhancement-heading">
-                    <div>
-                      <h3>Sharpen Text &amp; Logos</h3>
-                      <p>Finds text automatically and redraws it cleanly</p>
+              <div className="field">
+                <div className="toggle-row">
+                  <div>
+                    <span className="field-label">ფონის მოშორება</span>
+                    <small>პროდუქტი ამოიჭრება და გამჭვირვალე ფონით შეინახება</small>
+                  </div>
+
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={transparent}
+                      disabled={!backgroundInstalled}
+                      onChange={(event) =>
+                        setRemoveBackground(event.target.checked)
+                      }
+                      aria-label="ფონის მოშორება"
+                    />
+                    <span className="switch-slider" />
+                  </label>
+                </div>
+
+                {!backgroundInstalled && (
+                  <p className="ai-warning" role="status">
+                    {backgroundWarning(online)}
+                  </p>
+                )}
+              </div>
+
+              {/* Image Enhancement */}
+              <section className="enhancement">
+                <div className="enhancement-heading">
+                  <div>
+                    <h3>ფოტოს გაუმჯობესება</h3>
+                    <p>ხარისხისა და სიმკვეთრის გაზრდა</p>
+                  </div>
+
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={enhance}
+                      onChange={(event) => setEnhance(event.target.checked)}
+                      aria-label="ფოტოს გაუმჯობესების ჩართვა"
+                    />
+                    <span className="switch-slider" />
+                  </label>
+                </div>
+
+                {enhance && (
+                  <>
+                    <div className="enhancement-options">
+                      {levels.map((option) => (
+                        <button
+                          type="button"
+                          key={option.value}
+                          className={`level-option ${
+                            level === option.value ? "active" : ""
+                          }`}
+                          onClick={() => setLevel(option.value)}
+                          aria-pressed={level === option.value}
+                        >
+                          <strong>{option.title}</strong>
+                          <small>{option.description}</small>
+                        </button>
+                      ))}
                     </div>
 
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={sharpenText}
-                        onChange={(event) =>
-                          setSharpenText(event.target.checked)
-                        }
-                        aria-label="Sharpen text and logos"
-                      />
-                      <span className="switch-slider" />
-                    </label>
-                  </div>
-                </div>
+                    {level === "ai" && (
+                      <div className="ai-notice">
+                        <span>✦</span>
+                        <p>
+                          AI გაუმჯობესება შენახვამდე ნეირონული ქსელით 4-ჯერ
+                          ადიდებს ფოტოს. დამუშავებას მეტი დრო სჭირდება.
+                        </p>
+                      </div>
+                    )}
+
+                    {level === "ai" && status?.realesrgan === false && (
+                      <p className="ai-warning" role="status">
+                        {realesrganWarning(online)}
+                      </p>
+                    )}
+
+                    {level === "ai" && status?.sharpenText !== false && (
+                      <div className="sharpen-text">
+                        <div className="enhancement-heading">
+                          <div>
+                            <h3>ტექსტისა და ლოგოების გამკვეთრება</h3>
+                            <p>ავტომატურად პოულობს ტექსტს და სუფთად ხატავს</p>
+                          </div>
+
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={sharpenText}
+                              onChange={(event) =>
+                                setSharpenText(event.target.checked)
+                              }
+                              aria-label="ტექსტისა და ლოგოების გამკვეთრება"
+                            />
+                            <span className="switch-slider" />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            </div>
+
+            <div className="actions">
+              {error && <p className="error" role="alert">{error}</p>}
+
+              <button
+                type="button"
+                className="generate"
+                disabled={!file || !validName || !validDimensions || loading}
+                onClick={generateImage}
+              >
+                {loading
+                  ? `მუშავდება... ${elapsed} წმ`
+                  : "შექმნა და შენახვა ↓"}
+              </button>
+
+              {engine && !loading && (
+                <p className="result-note" role="status">
+                  {describeEngine(engine)}
+                </p>
               )}
-            </>
-          )}
-        </section>
-
-        {/* Output Summary */}
-        <div className="settings">
-          <span>
-            {validDimensions
-              ? `${widthPx} × ${heightPx} px`
-              : "Invalid dimensions"}
-          </span>
-          <span>
-            {transparent ? "Transparent background" : "White background"}
-          </span>
-          <span>{format === "png" ? "PNG" : "WebP"}</span>
+            </div>
+          </div>
         </div>
-
-        {error && <p className="error" role="alert">{error}</p>}
-
-        <button
-          type="button"
-          className="generate"
-          disabled={!file || !validName || !validDimensions || loading}
-          onClick={generateImage}
-        >
-          {loading
-            ? `Processing image... ${elapsed}s`
-            : "Generate & Save ↓"}
-        </button>
-
-        {engine && !loading && (
-          <p className="result-note" role="status">
-            {describeEngine(engine)}
-          </p>
-        )}
-
-        <p className="footer-note">Product images, simplified.</p>
       </section>
     </main>
   );

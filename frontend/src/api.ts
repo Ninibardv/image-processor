@@ -28,7 +28,7 @@ export type ServerStatus = {
 };
 
 export const SERVER_DOWN =
-  "Can't reach the image server. Restart Image Studio and try again.";
+  "ფოტოების სერვერთან კავშირი ვერ დამყარდა. გადატვირთე Image Studio და სცადე თავიდან.";
 
 // Vite forwards /api to the backend, see vite.config.ts; online, Vercel
 // does, see vercel.json
@@ -94,7 +94,7 @@ export async function processImage(
 
   // Vercel's own answer, before the backend sees the photo
   if (response.status === 413) {
-    throw new Error("This photo is too large to upload. Try a smaller one.");
+    throw new Error("ფოტო ასატვირთად ძალიან დიდია. სცადე უფრო პატარა.");
   }
 
   if (!response.ok) {
@@ -103,7 +103,7 @@ export async function processImage(
     throw new Error(
       typeof data?.detail === "string"
         ? data.detail
-        : "Image processing failed."
+        : "ფოტოს დამუშავება ვერ მოხერხდა."
     );
   }
 

@@ -27,7 +27,7 @@ export async function shrinkToFit(
     scale *= STEP;
   }
 
-  throw new Error("This photo is too large to upload. Try a smaller one.");
+  throw new Error("ფოტო ასატვირთად ძალიან დიდია. სცადე უფრო პატარა.");
 }
 
 function canvasEncoder(bitmap: ImageBitmap): Encoder {
@@ -37,7 +37,7 @@ function canvasEncoder(bitmap: ImageBitmap): Encoder {
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
 
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Couldn't prepare the photo for upload.");
+    if (!context) throw new Error("ფოტოს ატვირთვისთვის მომზადება ვერ მოხერხდა.");
 
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
@@ -57,7 +57,7 @@ function canvasEncoder(bitmap: ImageBitmap): Encoder {
     context.fillRect(0, 0, canvas.width, canvas.height);
 
     const jpeg = await encode("image/jpeg");
-    if (!jpeg) throw new Error("Couldn't prepare the photo for upload.");
+    if (!jpeg) throw new Error("ფოტოს ატვირთვისთვის მომზადება ვერ მოხერხდა.");
 
     return jpeg;
   };
