@@ -347,7 +347,7 @@ h1 {
 }
 
 .switch input:checked + .switch-slider {
-  background: #934152;
+  background: #202321;
 }
 
 .switch input:checked + .switch-slider::before {
