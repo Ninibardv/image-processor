@@ -36,3 +36,6 @@ enhanced-*.png
 
 # Brainstorming mockups
 .superpowers/
+
+# Design checker settings for local mockups
+.impeccable/
