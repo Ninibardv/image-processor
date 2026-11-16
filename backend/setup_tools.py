@@ -1,8 +1,10 @@
 """Set up what the backend needs that isn't stored in git.
 
 Run by `npm run setup`. Downloads Real-ESRGAN for this operating system
-into tools/realesrgan. Problems are reported as warnings: the app works
-without Real-ESRGAN, AI Enhance then uses the basic upscaler.
+into tools/realesrgan, and the background removal model into
+tools/background. Problems are reported as warnings: the app works
+without them. AI Enhance then uses the basic upscaler, and Remove
+background is unavailable.
 """
 
 import hashlib
@@ -18,6 +20,7 @@ from pathlib import Path
 import certifi
 
 from main import (
+    BACKGROUND_MODEL_PATH,
     REALESRGAN_BIN,
     REALESRGAN_DIR,
     REALESRGAN_LINE_MODEL,
@@ -41,9 +44,18 @@ DOWNLOADS = {
     ),
 }
 
+BACKGROUND_MODEL_URL = (
+    "https://github.com/danielgatis/rembg/releases/download/v0.0.0/"
+    "isnet-general-use.onnx"
+)
+BACKGROUND_MODEL_HASH = (
+    "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a"
+)
+
 MODELS = (REALESRGAN_MODEL, REALESRGAN_LINE_MODEL)
 CHUNK_SIZE = 1024 * 1024
 FALLBACK_NOTE = "AI Enhance will use the basic upscaler until it is installed."
+BACKGROUND_NOTE = "Remove background is unavailable until it is installed."
 
 
 def is_installed():
@@ -179,6 +191,48 @@ def install_realesrgan():
     print(f"Real-ESRGAN installed in {REALESRGAN_DIR}")
 
 
+def install_background_model():
+    if BACKGROUND_MODEL_PATH.is_file():
+        print(
+            "The background removal model is already installed in "
+            f"{BACKGROUND_MODEL_PATH.parent}"
+        )
+        return
+
+    print("Downloading the background removal model (179 MB)")
+    BACKGROUND_MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    # Download next to the target, so a failure never leaves a
+    # half-written model where the backend looks for it
+    with tempfile.TemporaryDirectory(
+        prefix=".background-",
+        dir=BACKGROUND_MODEL_PATH.parent,
+    ) as folder:
+        partial = Path(folder) / BACKGROUND_MODEL_PATH.name
+
+        try:
+            download(BACKGROUND_MODEL_URL, partial)
+        except Exception as error:
+            print(f"Warning: background model download failed: {error}")
+            print(f"Run npm run setup again when online. {BACKGROUND_NOTE}")
+            return
+
+        if sha256(partial) != BACKGROUND_MODEL_HASH:
+            print(
+                "Warning: the background model download is damaged "
+                "(checksum mismatch)."
+            )
+            print(f"Run npm run setup again. {BACKGROUND_NOTE}")
+            return
+
+        os.replace(partial, BACKGROUND_MODEL_PATH)
+
+    print(
+        "Background removal model installed in "
+        f"{BACKGROUND_MODEL_PATH.parent}"
+    )
+
+
 def main():
     warning = path_warning(Path(__file__).resolve().parent)
 
@@ -186,6 +240,7 @@ def main():
         print(warning)
 
     install_realesrgan()
+    install_background_model()
 
 
 if __name__ == "__main__":

@@ -20,6 +20,10 @@ describe("describeEngine", () => {
     );
   });
 
+  it("explains when AI upscaling wasn't needed", () => {
+    expect(describeEngine("not-needed")).toContain("already large enough");
+  });
+
   it("names engines it doesn't know", () => {
     expect(describeEngine("future-engine")).toBe(
       "Enhanced with future-engine."

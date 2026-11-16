@@ -17,11 +17,12 @@ where uv >nul 2>nul || (
   goto fail
 )
 
-rem First start, Real-ESRGAN still missing, or new packages since the last
-rem run: install what's needed
+rem First start, Real-ESRGAN or the background model still missing, or new
+rem packages since the last run: install what's needed
 if not exist node_modules goto setup
 if not exist ..\backend\.venv goto setup
 if not exist ..\backend\tools\realesrgan goto setup
+if not exist ..\backend\tools\background\isnet-general-use.onnx goto setup
 node -e "const f=require('fs');process.exit(f.statSync('package-lock.json').mtimeMs>f.statSync('node_modules/.package-lock.json').mtimeMs?1:0)" || goto setup
 goto run
 

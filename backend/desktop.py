@@ -99,8 +99,9 @@ class DesktopApi:
         # A tuple of paths on some systems, a single path on others
         path = Path(chosen if isinstance(chosen, str) else chosen[0])
 
+        # The format the interface asked for, e.g. .png
         if not path.suffix:
-            path = path.with_suffix(".webp")
+            path = path.with_suffix(Path(filename).suffix or ".webp")
 
         write_image(path, data)
         self._folder = path.parent
@@ -197,7 +198,7 @@ def use_plain_model_paths(platform=sys.platform, shorten=short_path):
     if platform != "win32":
         return
 
-    for name in ("MODEL_PATH", "TEXT_MODEL_PATH"):
+    for name in ("MODEL_PATH", "TEXT_MODEL_PATH", "BACKGROUND_MODEL_PATH"):
         path = getattr(backend, name)
 
         if str(path).isascii():
@@ -211,7 +212,8 @@ def use_plain_model_paths(platform=sys.platform, shorten=short_path):
         else:
             logger.warning(
                 "%s has non-English characters and no short name: AI "
-                "Enhance's text sharpening and basic upscaler may fail",
+                "Enhance's text sharpening, basic upscaler and background "
+                "removal may fail",
                 path,
             )
 
@@ -313,6 +315,9 @@ def selftest():
 
         if not backend.TEXT_MODEL_PATH.is_file():
             raise RuntimeError("The text model is not bundled")
+
+        if not backend.background_available():
+            raise RuntimeError("The background removal model is not bundled")
 
         image = BytesIO()
         Image.new("RGB", (64, 48), "#3366cc").save(image, format="PNG")

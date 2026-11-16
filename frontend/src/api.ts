@@ -1,5 +1,7 @@
 export type EnhancementLevel = "natural" | "balanced" | "strong" | "ai";
 
+export type OutputFormat = "webp" | "png";
+
 export type ProcessOptions = {
   file: File;
   filename: string;
@@ -8,6 +10,8 @@ export type ProcessOptions = {
   enhance: boolean;
   level: EnhancementLevel;
   sharpenText: boolean;
+  removeBackground: boolean;
+  format: OutputFormat;
 };
 
 export type ProcessResult = {
@@ -18,12 +22,16 @@ export type ProcessResult = {
 export type ServerStatus = {
   realesrgan: boolean;
   sharpenText: boolean;
+  removeBackground: boolean;
+  // Largest upload the server accepts, null for no limit
+  maxUploadBytes: number | null;
 };
 
 export const SERVER_DOWN =
   "Can't reach the image server. Restart Image Studio and try again.";
 
-// Vite forwards /api to the backend, see vite.config.ts
+// Vite forwards /api to the backend, see vite.config.ts; online, Vercel
+// does, see vercel.json
 const API_URL = "/api";
 
 // fetch fails when the dev server is down; Vite's proxy answers 502
@@ -52,6 +60,9 @@ export async function fetchStatus(): Promise<ServerStatus> {
   return {
     realesrgan: data.realesrgan === true,
     sharpenText: data.sharpen_text === true,
+    removeBackground: data.remove_background === true,
+    maxUploadBytes:
+      typeof data.max_upload_bytes === "number" ? data.max_upload_bytes : null,
   };
 }
 
@@ -66,15 +77,25 @@ export async function processImage(
   formData.append("height", String(options.height));
   formData.append("enhance", String(options.enhance));
   formData.append("enhancement_level", options.level);
+  formData.append("output_format", options.format);
 
   if (options.enhance && options.level === "ai" && options.sharpenText) {
     formData.append("sharpen_text", "true");
+  }
+
+  if (options.removeBackground) {
+    formData.append("remove_background", "true");
   }
 
   const response = await request("/process", {
     method: "POST",
     body: formData,
   });
+
+  // Vercel's own answer, before the backend sees the photo
+  if (response.status === 413) {
+    throw new Error("This photo is too large to upload. Try a smaller one.");
+  }
 
   if (!response.ok) {
     const data = await response.json().catch(() => null);

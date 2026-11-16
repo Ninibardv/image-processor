@@ -4,15 +4,17 @@ import {
   fetchStatus,
   processImage,
   type EnhancementLevel,
+  type OutputFormat,
   type ServerStatus,
 } from "./api";
 import { describeEngine } from "./engine";
 import { parseDimension, pastedFile, suggestFilename } from "./files";
-import { saveImage } from "./save";
+import { chooseSaveLocation, saveImage } from "./save";
+import { fitUpload } from "./upload";
 import "./App.css";
 
-const DEFAULT_WIDTH = 800;
-const DEFAULT_HEIGHT = 1000;
+const DEFAULT_WIDTH = 3000;
+const DEFAULT_HEIGHT = 3000;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const STATUS_RETRY_MS = 2000;
 const levels: {
@@ -24,6 +26,14 @@ const levels: {
   { value: "balanced", title: "Balanced", description: "Recommended" },
   { value: "strong", title: "Strong", description: "Extra sharpness" },
   { value: "ai", title: "AI Enhance", description: "AI 4× upscaling" },
+];
+const formats: {
+  value: OutputFormat;
+  title: string;
+  description: string;
+}[] = [
+  { value: "webp", title: "WebP", description: "Smaller file" },
+  { value: "png", title: "PNG", description: "Lossless, works everywhere" },
 ];
 
 function App() {
@@ -38,6 +48,8 @@ function App() {
   const [level, setLevel] = useState<EnhancementLevel>("balanced");
 
   const [sharpenText, setSharpenText] = useState(true);
+  const [removeBackground, setRemoveBackground] = useState(false);
+  const [format, setFormat] = useState<OutputFormat>("webp");
   const previewUrl = useRef("");
   const suggestedName = useRef("");
   const [dragging, setDragging] = useState(false);
@@ -83,12 +95,16 @@ function App() {
     return () => window.clearInterval(timer);
   }, [loading]);
 
-  const cleanName = filename.trim().replace(/\.webp$/i, "");
+  const cleanName = filename.trim().replace(/\.(webp|png)$/i, "");
+  const outputName = `${cleanName}.${format}`;
   const validName = /^[A-Za-z0-9_-]{1,80}$/.test(cleanName);
 
   const widthPx = parseDimension(width);
   const heightPx = parseDimension(height);
   const validDimensions = widthPx !== null && heightPx !== null;
+
+  const backgroundInstalled = status?.removeBackground !== false;
+  const transparent = removeBackground && backgroundInstalled;
 
   function showFile(next: File | null) {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
@@ -166,26 +182,34 @@ function App() {
   async function generateImage() {
     if (!file || !validName || widthPx === null || heightPx === null || loading) return;
 
+    // First, while the click still counts: browsers only allow their
+    // Save dialog right after one
+    const target = await chooseSaveLocation(outputName);
+    if (target === null) return;
+
     setElapsed(0);
     setLoading(true);
     setError("");
     setEngine(null);
 
     try {
+      const upload = await fitUpload(file, status?.maxUploadBytes ?? null);
       const { image, engine: usedEngine } = await processImage({
-        file,
+        file: upload,
         filename: cleanName,
         width: widthPx,
         height: heightPx,
         enhance,
         level,
         sharpenText,
+        removeBackground: transparent,
+        format,
       });
       setEngine(usedEngine);
       // Processing is done; the timer shouldn't run while the Save dialog is open
       setLoading(false);
 
-      await saveImage(image, `${cleanName}.webp`);
+      await saveImage(image, outputName, target);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unexpected error."
@@ -262,8 +286,8 @@ function App() {
           />
           <small>
             {cleanName
-              ? `Final file: ${cleanName}.webp`
-              : "Choose a name for the downloaded file"}
+              ? `Final file: ${outputName}`
+              : "Choose a name for the saved file"}
           </small>
 
           {filename.trim() && !validName && (
@@ -271,6 +295,29 @@ function App() {
               Use English letters, numbers, - or _
             </small>
           )}
+        </div>
+
+        {/* File Format */}
+        <div className="field">
+          <span className="field-label" id="format-label">
+            File format
+          </span>
+          <div className="format-options" role="group" aria-labelledby="format-label">
+            {formats.map((option) => (
+              <button
+                type="button"
+                key={option.value}
+                className={`level-option ${
+                  format === option.value ? "active" : ""
+                }`}
+                onClick={() => setFormat(option.value)}
+                aria-pressed={format === option.value}
+              >
+                <strong>{option.title}</strong>
+                <small>{option.description}</small>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Custom Dimensions */}
@@ -322,12 +369,43 @@ function App() {
           </div>
 
           <p className="dimension-hint">
-            Default: 800 × 1000 px · Allowed: 200–3000 px
+            Default: 3000 × 3000 px · Allowed: 200–3000 px
           </p>
 
           {!validDimensions && (
             <p className="validation">
               Enter whole numbers between 200 and 3000.
+            </p>
+          )}
+        </section>
+
+        {/* Background */}
+        <section className="background-option">
+          <div className="enhancement-heading">
+            <div>
+              <h3>Remove Background</h3>
+              <p>Cut out the product and save it transparent</p>
+            </div>
+
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={transparent}
+                disabled={!backgroundInstalled}
+                onChange={(event) =>
+                  setRemoveBackground(event.target.checked)
+                }
+                aria-label="Remove background"
+              />
+              <span className="switch-slider" />
+            </label>
+          </div>
+
+          {!backgroundInstalled && (
+            <p className="ai-warning" role="status">
+              Background removal isn't installed. To install it, start
+              Image Studio with its launcher while online, or run npm run
+              setup.
             </p>
           )}
         </section>
@@ -424,8 +502,10 @@ function App() {
               ? `${widthPx} × ${heightPx} px`
               : "Invalid dimensions"}
           </span>
-          <span>White background</span>
-          <span>WebP</span>
+          <span>
+            {transparent ? "Transparent background" : "White background"}
+          </span>
+          <span>{format === "png" ? "PNG" : "WebP"}</span>
         </div>
 
         {error && <p className="error" role="alert">{error}</p>}
@@ -438,7 +518,7 @@ function App() {
         >
           {loading
             ? `Processing image... ${elapsed}s`
-            : "Generate & Download ↓"}
+            : "Generate & Save ↓"}
         </button>
 
         {engine && !loading && (

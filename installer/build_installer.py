@@ -77,6 +77,8 @@ def pyinstaller_args(icon, system=sys.platform):
         "--add-data", f"{BACKEND / 'models'}{separator}models",
         "--add-data", f"{realesrgan / 'models'}{separator}tools/realesrgan/models",
         "--add-binary", f"{setup_tools.REALESRGAN_BIN}{separator}tools/realesrgan",
+        "--add-data",
+        f"{setup_tools.BACKGROUND_MODEL_PATH}{separator}tools/background",
     ]
 
     # The Windows build ships its OpenMP runtime next to the program
@@ -119,6 +121,17 @@ def ensure_realesrgan():
         raise SystemExit(
             "Real-ESRGAN must be installed before building, so the "
             "installer includes it. Check the messages above and retry."
+        )
+
+
+def ensure_background_model():
+    setup_tools.install_background_model()
+
+    if not setup_tools.BACKGROUND_MODEL_PATH.is_file():
+        raise SystemExit(
+            "The background removal model must be installed before "
+            "building, so the installer includes it. Check the messages "
+            "above and retry."
         )
 
 
@@ -200,6 +213,7 @@ def main():
 
     build_interface()
     ensure_realesrgan()
+    ensure_background_model()
 
     BUILD.mkdir(exist_ok=True)
     icon = save_icon(

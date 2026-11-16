@@ -3,7 +3,7 @@
 Image Studio prepares product photos for an online catalog. It places each
 photo on a clean white canvas at the size you choose, can sharpen and
 enhance it, optionally with AI upscaling, and saves the result as a
-lightweight WebP file.
+lightweight WebP or PNG file.
 
 It runs on your own computer, as an installed desktop app or from the source
 code, so photos never leave your machine.
@@ -15,8 +15,10 @@ and Apple Silicon)
 
 - **Upload:** click, drag and drop, or paste an image (JPG, PNG or WebP, up
   to 10 MB).
-- **Output size:** 200 to 3000 px, default 800 × 1000. The product is
+- **Output size:** 200 to 3000 px, default 3000 × 3000. The product is
   centred on a white background.
+- **Remove Background:** cuts the product out with an AI model and saves it
+  on a transparent background instead of white.
 - **Enhancement levels:**
   - **Natural:** light correction.
   - **Balanced:** the recommended setting.
@@ -26,8 +28,12 @@ and Apple Silicon)
     2× upscaler, and the app says which one made the image.
 - **Sharpen Text & Logos:** finds lettering automatically and redraws it
   cleanly during AI Enhance.
-- **File name:** the output name is filled in from the uploaded file, and the
-  export is always a `.webp`.
+- **File name and format:** the output name is filled in from the uploaded
+  file. Export as WebP (smaller files) or PNG (lossless, opens everywhere);
+  both keep transparency.
+- **Save location:** the desktop app always asks where to save. In a
+  browser, Chrome and Edge ask too; other browsers download to the
+  downloads folder, unless their settings ask where to save each download.
 
 ## Two ways to use it
 
@@ -98,8 +104,9 @@ Then double-click the launcher in the project folder:
 - macOS: `Start Image Studio.command`
 - Windows: `Start Image Studio.bat`
 
-The first start installs everything (Python 3.13, the packages and
-Real-ESRGAN, about 150 MB), which takes a few minutes; later starts take
+The first start installs everything (Python 3.13, the packages,
+Real-ESRGAN and the background removal model, about 330 MB), which takes a
+few minutes; later starts take
 seconds. The app opens in your browser. Keep the launcher window open while
 you use the app, and close it to stop. After a `git pull`, the launcher
 installs any new packages automatically.
@@ -121,9 +128,25 @@ npm run dev
 ```
 
 `npm run setup` is needed the first time only; run it again to update the
-packages or to retry the Real-ESRGAN download. `npm run dev` starts the
+packages or to retry the Real-ESRGAN or background model download. `npm run dev` starts the
 backend (`[api]`) and the web app (`[web]`) together and opens the browser.
 Ctrl+C stops both.
+
+## Online version (Vercel)
+
+`vercel.json` deploys the web app and the backend as one Vercel project
+with two services: `frontend` (the Vite build) at `/`, and `backend` (the
+FastAPI app) at `/api`, with the `/api` prefix removed before FastAPI sees
+the path, as in `npm run dev`. The backend's build runs `setup_tools.py`,
+which downloads the background removal model; Real-ESRGAN has no Linux
+build and needs a GPU, so AI Enhance online uses the basic upscaler.
+
+- Vercel accepts uploads up to 4.5 MB. The web app re-encodes bigger photos
+  in the browser (WebP, quality 95, smaller only when that isn't enough)
+  before sending them; locally there is no limit.
+- In the Vercel project settings, leave Root Directory empty: the services
+  set their own folders and build commands.
+- Run both services as Vercel does with `vercel dev` (needs uv).
 
 ## Building the installers
 
@@ -188,13 +211,19 @@ details, plus a one-prompt instruction for building with Claude Code.
      xattr -dr com.apple.quarantine backend/tools/realesrgan
      ```
 
+- **The background model download failed or was blocked:** everything else
+  works; Remove background stays switched off. Start again while online, or
+  download
+  [`isnet-general-use.onnx`](https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx)
+  and put it in `backend/tools/background/`.
+
 ## Project structure
 
 ```
 backend/                    FastAPI image processing API (Python 3.13, uv)
   main.py                   image processing: enhancement, AI upscaling, export
   desktop.py                desktop app: local server + native window
-  setup_tools.py            downloads Real-ESRGAN for this system
+  setup_tools.py            downloads Real-ESRGAN and the background model
   models/                   FSRCNN upscaler and text detection models
   tests/                    pytest suite
 frontend/                   React + Vite interface
@@ -202,6 +231,7 @@ installer/                  installer build script, Windows recipe, INSTALL.txt
 Start Image Studio.command  macOS launcher (run from source)
 Start Image Studio.bat      Windows launcher (run from source)
 BUILDING.md                 how to build the installers
+vercel.json                 Vercel deployment (online version)
 process.py                  separate background-removal batch script
 ```
 
@@ -246,6 +276,9 @@ OpenCV allows.
   al., used through its ncnn/Vulkan release for AI upscaling.
 - [OpenCV](https://opencv.org): the FSRCNN super-resolution model and the
   PP-OCRv3 text detection model (from the OpenCV model zoo).
+- [IS-Net](https://github.com/xuebinqin/DIS) by Xuebin Qin et al. for
+  background removal, using the `isnet-general-use` model published by
+  [rembg](https://github.com/danielgatis/rembg).
 - [pywebview](https://pywebview.flowrl.com) for the desktop window and
   [PyInstaller](https://pyinstaller.org) and [Inno
   Setup](https://jrsoftware.org/isinfo.php) for packaging.
