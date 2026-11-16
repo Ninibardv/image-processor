@@ -52,7 +52,7 @@ h1 {
 }
 
 .heading-dot {
-  color: #a4505f;
+  color: #b56473;
 }
 
 .eyebrow {
@@ -99,8 +99,8 @@ h1 {
 }
 
 .upload.dragging {
-  background: #f7edef;
-  border-color: #7b2d3b;
+  background: #f9f0f2;
+  border-color: #934152;
 }
 
 .upload:has(input:focus-visible) {
@@ -286,7 +286,7 @@ h1 {
 
 .segmented button.active {
   background: #fff;
-  color: #5c1d2a;
+  color: #702b39;
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
@@ -347,7 +347,7 @@ h1 {
 }
 
 .switch input:checked + .switch-slider {
-  background: #7b2d3b;
+  background: #934152;
 }
 
 .switch input:checked + .switch-slider::before {
@@ -435,12 +435,12 @@ h1 {
 }
 
 .level-option.active {
-  border-color: #7b2d3b;
-  background: #f7edef;
+  border-color: #934152;
+  background: #f9f0f2;
 }
 
 .level-option.active strong {
-  color: #5c1d2a;
+  color: #702b39;
 }
 
 .ai-notice {
@@ -449,18 +449,18 @@ h1 {
   gap: 10px;
   margin-top: 14px;
   padding: 12px;
-  background: #f7edef;
+  background: #f9f0f2;
   border-radius: 8px;
 }
 
 .ai-notice span {
-  color: #7b2d3b;
+  color: #934152;
   font-size: 18px;
 }
 
 .ai-notice p {
   margin: 0;
-  color: #6b2f3b;
+  color: #7c3c48;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -505,7 +505,7 @@ h1 {
 }
 
 .result-note {
-  color: #6b2f3b;
+  color: #7c3c48;
   font-size: 12px;
   line-height: 1.5;
   text-align: center;
