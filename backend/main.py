@@ -172,11 +172,19 @@ BACKDROP_PLAIN_SHARE = 0.9
 # is product even where the model missed it, e.g. one item of a set
 SEPARATE_PART_SHARE = 0.005
 # Enclosed gaps, such as white letters printed on a box, are filled when
-# smaller than the first share of the photo, or than the second where
-# the model leans towards product. Larger ones, such as the inside of a
-# glass or a handle, keep the model's verdict
+# smaller than the first share of the photo and not clearly backdrop to
+# the model, or than the second where the model leans towards product.
+# Larger ones, such as the inside of a glass or a handle, keep the
+# model's verdict
 SMALL_HOLE_SHARE = 0.002
 LETTER_HOLE_SHARE = 0.01
+# Gaps smaller than this share, such as the inside of letters, are filled
+# whatever the model says; a small gap the model scores below
+# SURE_BACKDROP is the backdrop showing through, such as under a saw's
+# base plate
+TINY_HOLE_SHARE = 0.00025
+SURE_BACKDROP = 32
+BACKDROP_MOSTLY_SHARE = 0.6
 # The model's cut-out edge fades over several pixels and looks blurry:
 # how much steeper it is made, and how far either side of the outline
 EDGE_STEEPNESS = 3
@@ -781,8 +789,9 @@ def backdrop_color(rgb):
     return color if plain.mean() >= BACKDROP_PLAIN_SHARE else None
 
 
-def fill_product(rgb, model):
+def fill_product(rgb, model, lettering=None):
     """Make the model's cut-out solid where the colours show product.
+    lettering marks where the text detector found text, if known.
 
     On packaging and printed boxes the model is often unsure: it makes
     printed text, logos or a dark side of the box partly transparent.
@@ -818,14 +827,16 @@ def fill_product(rgb, model):
     if not product.any():
         return model
 
-    # Fill enclosed gaps, except large ones showing the backdrop that
-    # the model sees as background, such as the space inside a handle
+    # Fill enclosed gaps, except those showing the backdrop that the model
+    # sees as background, such as the space inside a handle
     count, gaps, stats, _ = cv2.connectedComponentsWithStats(
         (~product).astype(np.uint8),
         connectivity=4,
     )
+    tiny = height * width * TINY_HOLE_SHARE
     small = height * width * SMALL_HOLE_SHARE
     letter = height * width * LETTER_HOLE_SHARE
+    outside = np.zeros(count, dtype=bool)
 
     for gap in range(1, count):
         left, top, gap_width, gap_height, area = stats[gap]
@@ -836,19 +847,36 @@ def fill_product(rgb, model):
             or left + gap_width == width
             or top + gap_height == height
         ):
+            outside[gap] = True
             continue
 
         region = gaps == gap
-        backdrop = (
-            difference[region] <= BACKDROP_TOLERANCE
-        ).mean() > BACKDROP_PLAIN_SHARE
+        verdict = model[region].mean()
+        # In a JPEG the backdrop seen through a small gap has a greyish
+        # edge: mostly backdrop colour is enough where the model is sure
+        share = (difference[region] <= BACKDROP_TOLERANCE).mean()
+        backdrop = share > BACKDROP_PLAIN_SHARE or (
+            share > BACKDROP_MOSTLY_SHARE and verdict <= SURE_BACKDROP
+        )
+
+        # White lettering on a box looks just like the backdrop showing
+        # through a gap, and the model may see it as background too
+        printed = lettering is not None and lettering[region].mean() > 0.5
 
         if (
-            area < small
+            area < tiny
             or not backdrop
-            or (area < letter and model[region].mean() > 64)
+            or (area < small and (verdict > SURE_BACKDROP or printed))
+            or (area < letter and (verdict > 64 or printed))
         ):
             product[region] = True
+
+    # Outside the product, the model's soft edge reaches a few pixels into
+    # the backdrop: a faint ring of backdrop colour around the cut-out.
+    # Where the backdrop shows outside, nothing is product
+    model = np.where(
+        outside[gaps] & (difference <= BACKDROP_TOLERANCE), 0, model
+    ).astype(np.uint8)
 
     # A soft outline from how far each edge pixel is from the backdrop
     inside = cv2.erode(
@@ -880,8 +908,15 @@ def cut_out(image: Image.Image):
     flat.paste(image, (0, 0), alpha)
 
     model = np.asarray(background_mask(flat))
+    lettering = None
+
+    if TEXT_MODEL_PATH.is_file():
+        lettering = np.zeros(model.shape, dtype=np.uint8)
+        cv2.fillPoly(lettering, detect_text(flat), 1)
+        lettering = lettering.astype(bool)
+
     mask = ImageChops.darker(
-        Image.fromarray(fill_product(np.asarray(flat), model)),
+        Image.fromarray(fill_product(np.asarray(flat), model, lettering)),
         alpha,
     )
     background = (
@@ -993,6 +1028,37 @@ def tighten_edges(image: Image.Image):
     data[..., 3] = alpha
 
     return Image.fromarray(data, "RGBA")
+
+
+def content_box(image: Image.Image):
+    """Bounding box of what isn't plain backdrop in an opaque photo, or
+    None when the backdrop isn't plain or there is nothing else."""
+    if image.mode == "RGBA" and image.getchannel("A").getextrema()[0] < 255:
+        return None
+
+    rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    color = backdrop_color(rgb)
+
+    if color is None:
+        return None
+
+    content = (np.abs(rgb - color).max(axis=2) > BACKDROP_TOLERANCE / 2)
+    # Leave out specks of dust and JPEG noise
+    content = cv2.morphologyEx(
+        content.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)
+    )
+    box = Image.fromarray(content * 255).getbbox()
+
+    if box is None:
+        return None
+
+    margin = 2
+    return (
+        max(0, box[0] - margin),
+        max(0, box[1] - margin),
+        min(image.width, box[2] + margin),
+        min(image.height, box[3] + margin),
+    )
 
 
 def product_box(mask: Image.Image):
@@ -1195,6 +1261,13 @@ async def process_image(
             )
             image = image.crop(box)
             cutout = cutout.crop(box)
+        else:
+            # A product photographed small on a plain backdrop would fill
+            # only part of the output: trim the backdrop around it
+            box = content_box(image)
+
+            if box is not None:
+                image = image.crop(box)
 
         product_size = (
             int(width * 0.90),

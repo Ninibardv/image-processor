@@ -46,6 +46,29 @@ def test_a_small_photo_still_fills_the_output(monkeypatch):
     assert 880 <= product_width(response) <= 910
 
 
+def test_plain_margins_are_trimmed_without_removing_the_background():
+    # A product small in the middle of a wide white photo filled only a
+    # third of the output; it is fitted like a cut-out now
+    photo = Image.new("RGB", (600, 400), "#ffffff")
+    ImageDraw.Draw(photo).rectangle((250, 170, 349, 229), fill="#203040")
+    upload = BytesIO()
+    photo.save(upload, format="PNG")
+
+    response = client.post(
+        "/process",
+        files={"file": ("photo.png", upload.getvalue(), "image/png")},
+        data={
+            "filename": "test-image",
+            "width": "1000",
+            "height": "1000",
+            "enhancement_level": "balanced",
+        },
+    )
+
+    assert response.status_code == 200
+    assert 860 <= product_width(response) <= 910
+
+
 def test_ai_output_smaller_than_needed_still_fills_the_output(monkeypatch):
     # 64 px enlarged 4× is 256 px, short of the 900 px the product needs
     monkeypatch.setattr(main, "realesrgan_available", lambda *args: False)
@@ -687,6 +710,80 @@ def test_fill_product_makes_an_unsure_box_solid():
     assert result[100, 60] == 255  # the box itself
     assert result[65, 80] == 255  # white lettering on the box
     assert result[10, 10] == 0  # the backdrop
+
+
+def framed_gap(gap):
+    """A dark frame on white around a white gap gap x gap px, and a model
+    sure of the frame and sure the gap is background."""
+    photo = Image.new("RGB", (200, 200), "#ffffff")
+    draw = ImageDraw.Draw(photo)
+    draw.rectangle((60, 60, 140, 140), fill="#202020")
+    start = 100 - gap // 2
+    draw.rectangle((start, start, start + gap - 1, start + gap - 1), fill="#ffffff")
+    model = np.zeros((200, 200), dtype=np.uint8)
+    model[60:141, 60:141] = 255
+    model[start:start + gap, start:start + gap] = 0
+    return np.asarray(photo), model
+
+
+def test_fill_product_cuts_out_a_small_gap_the_model_sees_as_backdrop():
+    # The gap under a circular saw's base plate, where the white backdrop
+    # shows through: small, but the model is sure it's background
+    photo, model = framed_gap(8)
+
+    result = main.fill_product(photo, model)
+
+    assert result[100, 100] < 30
+    assert result[70, 70] == 255
+
+
+def test_fill_product_cuts_out_a_gap_with_a_soft_edge():
+    # In a JPEG the backdrop seen through a gap has a greyish edge, so
+    # only about 70% of it is the backdrop's own colour
+    photo, model = framed_gap(12)
+    photo = photo.copy()
+    photo[94:106, 94] = photo[94:106, 105] = 225
+    photo[94, 94:106] = photo[105, 94:106] = 225
+
+    result = main.fill_product(photo, model)
+
+    assert result[100, 100] < 30
+
+
+def test_fill_product_keeps_white_lettering_inside_detected_text():
+    # "Ronix" in white on a red card: as small as the gap under a saw's
+    # base plate, and the model sees it as background too, but it is
+    # inside a box the text detector found
+    photo, model = framed_gap(8)
+    lettering = np.zeros((200, 200), dtype=bool)
+    lettering[90:111, 90:111] = True
+
+    result = main.fill_product(photo, model, lettering)
+
+    assert result[100, 100] == 255
+
+
+def test_fill_product_still_fills_the_inside_of_letters():
+    # Tiny gaps, like the inside of an "o", are filled whatever the
+    # model thinks
+    photo, model = framed_gap(3)
+
+    assert main.fill_product(photo, model)[100, 100] >= 200
+
+
+def test_fill_product_clears_a_faint_ring_outside_the_product():
+    # The model's soft edge reaches a few pixels into the white backdrop:
+    # a faint white ring around the cut-out
+    photo = Image.new("RGB", (200, 200), "#ffffff")
+    ImageDraw.Draw(photo).rectangle((60, 60, 140, 140), fill="#202020")
+    model = np.zeros((200, 200), dtype=np.uint8)
+    model[52:149, 52:149] = 40
+    model[60:141, 60:141] = 255
+
+    result = main.fill_product(np.asarray(photo), model)
+
+    assert result[55, 100] == 0
+    assert result[100, 100] == 255
 
 
 def test_fill_product_keeps_an_item_the_model_missed():
