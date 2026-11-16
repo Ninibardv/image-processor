@@ -33,8 +33,8 @@ const formats: {
   title: string;
   description: string;
 }[] = [
-  { value: "webp", title: "WebP", description: "უფრო მცირე ფაილი" },
   { value: "png", title: "PNG", description: "ხარისხის დანაკარგის გარეშე, ყველგან იხსნება" },
+  { value: "webp", title: "WebP", description: "უფრო მცირე ფაილი" },
 ];
 
 function App() {
@@ -50,7 +50,7 @@ function App() {
 
   const [sharpenText, setSharpenText] = useState(true);
   const [removeBackground, setRemoveBackground] = useState(false);
-  const [format, setFormat] = useState<OutputFormat>("webp");
+  const [format, setFormat] = useState<OutputFormat>("png");
   const previewUrl = useRef("");
   const suggestedName = useRef("");
   const [dragging, setDragging] = useState(false);

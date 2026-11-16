@@ -52,7 +52,7 @@ h1 {
 }
 
 .heading-dot {
-  color: #9ca88c;
+  color: #a4505f;
 }
 
 .eyebrow {
@@ -99,8 +99,8 @@ h1 {
 }
 
 .upload.dragging {
-  background: #eef0eb;
-  border-color: #596b52;
+  background: #f7edef;
+  border-color: #7b2d3b;
 }
 
 .upload:has(input:focus-visible) {
@@ -286,7 +286,7 @@ h1 {
 
 .segmented button.active {
   background: #fff;
-  color: #334c2d;
+  color: #5c1d2a;
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
@@ -435,12 +435,12 @@ h1 {
 }
 
 .level-option.active {
-  border-color: #596b52;
-  background: #eef0eb;
+  border-color: #7b2d3b;
+  background: #f7edef;
 }
 
 .level-option.active strong {
-  color: #334c2d;
+  color: #5c1d2a;
 }
 
 .ai-notice {
@@ -449,18 +449,18 @@ h1 {
   gap: 10px;
   margin-top: 14px;
   padding: 12px;
-  background: #eef0eb;
+  background: #f7edef;
   border-radius: 8px;
 }
 
 .ai-notice span {
-  color: #596b52;
+  color: #7b2d3b;
   font-size: 18px;
 }
 
 .ai-notice p {
   margin: 0;
-  color: #4a5a44;
+  color: #6b2f3b;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -505,7 +505,7 @@ h1 {
 }
 
 .result-note {
-  color: #4a5a44;
+  color: #6b2f3b;
   font-size: 12px;
   line-height: 1.5;
   text-align: center;
