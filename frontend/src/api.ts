@@ -23,6 +23,8 @@ export type ServerStatus = {
   realesrgan: boolean;
   sharpenText: boolean;
   removeBackground: boolean;
+  // The light 4× model, used where Real-ESRGAN can't run
+  aiLight: boolean;
   // Largest upload the server accepts, null for no limit
   maxUploadBytes: number | null;
 };
@@ -61,6 +63,7 @@ export async function fetchStatus(): Promise<ServerStatus> {
     realesrgan: data.realesrgan === true,
     sharpenText: data.sharpen_text === true,
     removeBackground: data.remove_background === true,
+    aiLight: data.ai_light === true,
     maxUploadBytes:
       typeof data.max_upload_bytes === "number" ? data.max_upload_bytes : null,
   };

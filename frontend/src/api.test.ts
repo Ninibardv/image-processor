@@ -148,6 +148,7 @@ describe("fetchStatus", () => {
       realesrgan: true,
       sharpenText: false,
       removeBackground: true,
+      aiLight: false,
       maxUploadBytes: null,
     });
     expect(fetchMock.mock.calls[0][0]).toBe("/api/status");
@@ -159,10 +160,13 @@ describe("fetchStatus", () => {
         realesrgan: false,
         sharpen_text: false,
         remove_background: true,
+        ai_light: true,
         max_upload_bytes: 4000000,
       })
     );
 
-    expect((await fetchStatus()).maxUploadBytes).toBe(4000000);
+    const status = await fetchStatus();
+    expect(status.maxUploadBytes).toBe(4000000);
+    expect(status.aiLight).toBe(true);
   });
 });

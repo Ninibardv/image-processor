@@ -420,10 +420,12 @@ def non_english_models(monkeypatch, tmp_path):
     monkeypatch.setattr(
         backend, "BACKGROUND_MODEL_PATH", folder / "background.onnx"
     )
+    monkeypatch.setattr(backend, "LIGHT_MODEL_PATH", folder / "light.onnx")
     return (
         backend.MODEL_PATH,
         backend.TEXT_MODEL_PATH,
         backend.BACKGROUND_MODEL_PATH,
+        backend.LIGHT_MODEL_PATH,
     )
 
 
@@ -441,6 +443,7 @@ def test_non_english_model_paths_use_short_names(monkeypatch, tmp_path):
         backend.BACKGROUND_MODEL_PATH
         == tmp_path / "KORIST~1" / "models" / "background.onnx"
     )
+    assert backend.LIGHT_MODEL_PATH == tmp_path / "KORIST~1" / "models" / "light.onnx"
 
 
 @pytest.mark.parametrize("short", ["", "C:\\Users\\Користувач\\models\\x"])
@@ -455,6 +458,7 @@ def test_model_paths_are_kept_without_short_names(
         backend.MODEL_PATH,
         backend.TEXT_MODEL_PATH,
         backend.BACKGROUND_MODEL_PATH,
+        backend.LIGHT_MODEL_PATH,
     ) == original
     assert "may fail" in caplog.text
 
@@ -478,6 +482,7 @@ def test_model_paths_are_kept_outside_windows(monkeypatch, tmp_path):
         backend.MODEL_PATH,
         backend.TEXT_MODEL_PATH,
         backend.BACKGROUND_MODEL_PATH,
+        backend.LIGHT_MODEL_PATH,
     ) == original
 
 

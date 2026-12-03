@@ -3,6 +3,8 @@ const ENGINE_LABELS: Record<string, string> = {
   realesrgan: "გაუმჯობესდა Real-ESRGAN-ით (AI 4×).",
   "realesrgan+lettering":
     "გაუმჯობესდა Real-ESRGAN-ით (AI 4×), ტექსტი გამკვეთრდა.",
+  light:
+    "გაუმჯობესდა AI 4×-ით, მსუბუქი მოდელით (Real-ESRGAN ვიდეობარათის გარეშე).",
   fsrcnn:
     "გაუმჯობესდა მარტივი 2× გამადიდებლით, რადგან Real-ESRGAN ხელმისაწვდომი არ იყო.",
   "not-needed":

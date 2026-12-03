@@ -7,6 +7,7 @@ const status: ServerStatus = {
   realesrgan: false,
   sharpenText: false,
   removeBackground: true,
+  aiLight: true,
   maxUploadBytes: null,
 };
 
@@ -26,12 +27,20 @@ describe("isOnline", () => {
 
 describe("realesrganWarning", () => {
   it("tells a computer user how to install it", () => {
-    expect(realesrganWarning(false)).toContain("npm run setup");
+    expect(realesrganWarning(false, false)).toContain("npm run setup");
+    expect(realesrganWarning(false, false)).toContain("2×");
   });
 
   it("points online users to the desktop app instead", () => {
-    expect(realesrganWarning(true)).toContain("დესკტოპ აპლიკაცია");
-    expect(realesrganWarning(true)).not.toContain("npm run setup");
+    expect(realesrganWarning(true, false)).toContain("დესკტოპ აპლიკაცია");
+    expect(realesrganWarning(true, false)).not.toContain("npm run setup");
+  });
+
+  it("says AI stays 4× with the light model", () => {
+    expect(realesrganWarning(true, true)).toContain("მსუბუქ 4×");
+    expect(realesrganWarning(true, true)).not.toContain("2×");
+    expect(realesrganWarning(false, true)).toContain("მსუბუქ 4×");
+    expect(realesrganWarning(false, true)).toContain("npm run setup");
   });
 });
 

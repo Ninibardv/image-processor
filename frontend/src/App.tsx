@@ -460,7 +460,7 @@ function App() {
 
                     {level === "ai" && status?.realesrgan === false && (
                       <p className="ai-warning" role="status">
-                        {realesrganWarning(online)}
+                        {realesrganWarning(online, status?.aiLight === true)}
                       </p>
                     )}
 
